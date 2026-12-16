@@ -122,7 +122,7 @@ fun openAppSettings(context: Context) {
 }
 
 /**
- * Asks for photo access. The originals are not copied, so without it 그 뭐지 can show only its own
+ * Asks for photo access. The originals are not copied, so without it 어디있더라 can show only its own
  * thumbnails. On Android 14+ "일부만 허용" makes saved photos unreadable later, hence the guidance.
  */
 @Composable

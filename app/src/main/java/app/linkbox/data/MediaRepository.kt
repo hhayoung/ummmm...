@@ -40,7 +40,7 @@ data class MediaAddResult(val ids: List<Long>, val added: Int, val existed: Int,
 enum class MediaAccess { FULL, PARTIAL, NONE }
 
 /**
- * Photos and videos. The originals stay in the phone's gallery; 그 뭐지 stores where they are,
+ * Photos and videos. The originals stay in the phone's gallery; 어디있더라 stores where they are,
  * a small thumbnail, and what the user (and the on-device AI) wrote about them.
  */
 class MediaRepository(
@@ -423,7 +423,7 @@ class MediaRepository(
     }
     suspend fun toggleFavorite(id: Long) { dao.get(id)?.let { update(it.copy(favorite = !it.favorite)) } }
 
-    /** Removes items from 그 뭐지 only; the originals in the gallery are kept. */
+    /** Removes items from 어디있더라 only; the originals in the gallery are kept. */
     suspend fun delete(ids: List<Long>) = withContext(Dispatchers.IO) {
         dao.getMany(ids).forEach { m ->
             m.thumbPath?.let { File(it).delete() }

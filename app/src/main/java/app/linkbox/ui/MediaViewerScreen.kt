@@ -140,7 +140,7 @@ fun MediaViewerScreen(onBack: () -> Unit, vm: MediaViewerViewModel = viewModel()
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    if (access == MediaAccess.FULL || current.missing) "갤러리에서 지워졌거나 옮겨졌어요. 그 뭐지에 남은 작은 사진만 보여요."
+                    if (access == MediaAccess.FULL || current.missing) "갤러리에서 지워졌거나 옮겨졌어요. 어디있더라에 남은 작은 사진만 보여요."
                     else "사진 접근을 '모두 허용'으로 바꾸면 원본을 볼 수 있어요.",
                     color = Color(0xFFB8B8C2), fontSize = 13.sp, lineHeight = 18.sp,
                 )
@@ -175,7 +175,7 @@ fun MediaViewerScreen(onBack: () -> Unit, vm: MediaViewerViewModel = viewModel()
                             onClick = { menu = false; vm.redescribe(current.id) },
                         )
                         DropdownMenuItem(
-                            text = { Text("그 뭐지에서 빼기") },
+                            text = { Text("어디있더라에서 빼기") },
                             leadingIcon = { Icon(Icons.Rounded.Delete, null) },
                             onClick = { menu = false; confirmDelete = true },
                         )
@@ -212,7 +212,7 @@ fun MediaViewerScreen(onBack: () -> Unit, vm: MediaViewerViewModel = viewModel()
 
     if (showInfo) MediaInfoSheet(current, vm, onDismiss = { showInfo = false })
     if (confirmDelete) ConfirmDialog(
-        title = "그 뭐지에서 뺄까요?",
+        title = "어디있더라에서 뺄까요?",
         body = "갤러리에 있는 원본은 지워지지 않아요.",
         confirmText = "빼기",
         onDismiss = { confirmDelete = false },

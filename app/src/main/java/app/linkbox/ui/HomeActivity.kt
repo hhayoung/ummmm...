@@ -201,7 +201,7 @@ private fun HomeScreen(
         when (tab) {
             0 -> LinksScreen(
                 vm = linksVm,
-                title = "그 뭐지",
+                title = "어디있더라",
                 onOpenLink = onOpenLink,
                 onOpenSettings = onOpenSettings,
                 searchOpen = searchOpen,

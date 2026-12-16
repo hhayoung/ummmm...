@@ -176,7 +176,7 @@ class LinkWidget : GlanceAppWidget() {
                         .clickable(actionStartActivity(Intent(context, HomeActivity::class.java))),
                 ) {
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text("그 뭐지", style = TextStyle(color = c.text, fontSize = (17 * k).sp, fontWeight = FontWeight.Bold))
+                        Text("어디있더라", style = TextStyle(color = c.text, fontSize = (17 * k).sp, fontWeight = FontWeight.Bold))
                         Text("?", style = TextStyle(color = c.accent, fontSize = (17 * k).sp, fontWeight = FontWeight.Bold))
                     }
                     Text(
@@ -203,7 +203,7 @@ class LinkWidget : GlanceAppWidget() {
                 data == null -> Unit
                 data.items.isEmpty() -> Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        "저장된 링크가 없어요\n다른 앱에서 공유 → 그 뭐지",
+                        "저장된 링크가 없어요\n다른 앱에서 공유 → 어디있더라",
                         style = TextStyle(color = c.sub, fontSize = (13 * k).sp),
                     )
                 }

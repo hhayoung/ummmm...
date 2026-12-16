@@ -191,12 +191,12 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
                     modifier = Modifier.clickable { importLauncher.launch(arrayOf("*/*")) },
                 )
                 ListItem(
-                    headlineContent = { Text("그 뭐지 설치 파일 보내기") },
+                    headlineContent = { Text("어디있더라 설치 파일 보내기") },
                     supportingContent = { Text("앱이 없는 친구에게 설치 파일을 zip으로 보내요. 메신저에서도 보낼 수 있어요.") },
                     modifier = Modifier.clickable {
                         scope.launch {
                             val zip = vm.repo.exportAppZip()
-                            if (zip != null) shareFile(context, zip, "그 뭐지 설치 파일", "application/zip")
+                            if (zip != null) shareFile(context, zip, "어디있더라 설치 파일", "application/zip")
                             else vm.message("설치 파일을 만들지 못했어요")
                         }
                     },
@@ -204,16 +204,16 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
 
                 Header("사용법")
                 Text(
-                    "• 유튜브·인스타·블로그 등에서 '공유' → '그 뭐지'를 누르면 저장돼요.\n" +
+                    "• 유튜브·인스타·블로그 등에서 '공유' → '어디있더라'를 누르면 저장돼요.\n" +
                         "• 검색: 여러 단어는 모두 포함, #태그는 태그만, -단어는 제외, \"따옴표\"는 문구 그대로.\n" +
                         "• 링크를 길게 누르면 여러 개를 골라 모음에 넣거나 공유할 수 있어요.\n" +
-                        "• 홈 화면을 길게 눌러 '위젯'에서 그 뭐지 위젯을 추가할 수 있어요.",
+                        "• 홈 화면을 길게 눌러 '위젯'에서 어디있더라 위젯을 추가할 수 있어요.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
                 Text(
-                    "그 뭐지 ${app.linkbox.BuildConfig.VERSION_NAME} · 봤던 거, 다시 찾느라 고생하지 않게",
+                    "어디있더라 ${app.linkbox.BuildConfig.VERSION_NAME} · 봤던 거, 다시 찾느라 고생하지 않게",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.outline,
                     modifier = Modifier.padding(16.dp),

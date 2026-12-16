@@ -16,7 +16,7 @@ object HtmlExport {
     const val MIME = "text/html"
     private const val DATA_ID = "linkbox-data"
 
-    /** Returns the embedded JSON when [html] is a 그 뭐지 page, else null. */
+    /** Returns the embedded JSON when [html] is a 어디있더라 page, else null. */
     fun extractJson(html: String): String? {
         val marker = html.indexOf("id=\"$DATA_ID\"")
         if (marker < 0) return null
@@ -26,7 +26,7 @@ object HtmlExport {
         return html.substring(start + 1, end).trim()
     }
 
-    const val SCHEME = "geumwoji"
+    const val SCHEME = "eodiitdeora"
     const val HOST = "import"
     private const val MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
 
@@ -86,12 +86,12 @@ object HtmlExport {
             append("<!DOCTYPE html>\n<html lang=\"ko\">\n<head>\n<meta charset=\"utf-8\">\n")
             append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n")
             append("<meta name=\"color-scheme\" content=\"dark\">\n<meta name=\"theme-color\" content=\"#111114\">\n")
-            append("<meta name=\"generator\" content=\"그 뭐지\">\n")
-            append("<title>").append(esc(title)).append(" · 그 뭐지</title>\n")
+            append("<meta name=\"generator\" content=\"어디있더라\">\n")
+            append("<title>").append(esc(title)).append(" · 어디있더라</title>\n")
             append("<style>").append(CSS).append("</style>\n</head>\n<body>\n<main>\n")
 
             // ---- header
-            append("<header>\n<div class=\"brand\">그 뭐지<b>?</b></div>\n")
+            append("<header>\n<div class=\"brand\">어디있더라<b>?</b></div>\n")
             append("<h1>").append(esc(title)).append("</h1>\n")
             if (description.isNotBlank()) append("<p class=\"desc\">").append(esc(description)).append("</p>\n")
             append("<p class=\"meta\">링크 ").append(file.links.size).append("개 · ").append(date).append(" 공유</p>\n")
@@ -99,7 +99,7 @@ object HtmlExport {
 
             // ---- open in the app
             append("<div class=\"save\">\n<a id=\"save\" class=\"savebtn\" href=\"").append(esc(intentLink))
-            append("\" data-scheme=\"").append(esc(schemeLink)).append("\">그 뭐지에 저장하기</a>\n")
+            append("\" data-scheme=\"").append(esc(schemeLink)).append("\">어디있더라에 저장하기</a>\n")
             append("<p class=\"savesub\">앱이 있으면 링크 ").append(file.links.size).append("개가 모음·태그·요약과 함께 바로 저장돼요.</p>\n")
             append("<p id=\"noapp\" class=\"noapp\" hidden>앱이 열리지 않았나요? 맨 아래 '앱이 없다면'을 보세요. ")
             append("카카오톡에서 안 되면 오른쪽 위 메뉴에서 '다른 브라우저로 열기'를 누른 뒤 다시 눌러 보세요.</p>\n</div>\n")
@@ -120,12 +120,12 @@ object HtmlExport {
             append("</section>\n<p id=\"none\" class=\"none\" hidden>찾는 링크가 없어요</p>\n")
 
             // ---- footer
-            append("<footer>\n<div class=\"tip\"><b>그 뭐지 앱이 있다면</b>")
-            append("위의 '그 뭐지에 저장하기'를 누르거나, 이 파일을 '그 뭐지'로 열면 링크 ").append(file.links.size)
+            append("<footer>\n<div class=\"tip\"><b>어디있더라 앱이 있다면</b>")
+            append("위의 '어디있더라에 저장하기'를 누르거나, 이 파일을 '어디있더라'로 열면 링크 ").append(file.links.size)
             append("개가 모음·태그·요약과 함께 한 번에 저장돼요.</div>\n")
             append("<div class=\"tip\"><b>앱이 없다면</b>")
-            append("보낸 사람에게 '그뭐지-설치파일' zip을 받아 풀고, 안의 apk를 누르면 설치돼요. 함께 받았다면 그 파일이에요. (안드로이드 전용, 설치 중 '출처를 알 수 없는 앱' 허용 필요)</div>\n")
-            append("<p class=\"made\">그 뭐지 · 봤던 거, 다시 찾느라 고생하지 않게</p>\n</footer>\n</main>\n")
+            append("보낸 사람에게 '어디있더라-설치파일' zip을 받아 풀고, 안의 apk를 누르면 설치돼요. 함께 받았다면 그 파일이에요. (안드로이드 전용, 설치 중 '출처를 알 수 없는 앱' 허용 필요)</div>\n")
+            append("<p class=\"made\">어디있더라 · 봤던 거, 다시 찾느라 고생하지 않게</p>\n</footer>\n</main>\n")
 
             // ---- data for the app (every '<' escaped so the JSON cannot end the script early)
             append("<script type=\"application/json\" id=\"").append(DATA_ID).append("\">")

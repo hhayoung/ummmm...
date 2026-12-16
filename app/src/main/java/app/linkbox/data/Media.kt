@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
 /**
- * A photo or video kept in 그 뭐지. Normally it only points at the original ([uri], a MediaStore or
+ * A photo or video kept in 어디있더라. Normally it only points at the original ([uri], a MediaStore or
  * photo-picker content:// URI); a small JPEG ([thumbPath]) is kept so the gallery shows without
  * permission and after the original is gone. When a sharing app hands over a URI that cannot be
  * reopened later, the file is copied into the app instead ([copied], [uri] = file path).

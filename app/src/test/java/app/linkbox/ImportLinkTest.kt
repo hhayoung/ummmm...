@@ -19,7 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 
-/** "그 뭐지에 저장하기" on a shared page opens geumwoji://import?d=… in the app. */
+/** "어디있더라에 저장하기" on a shared page opens eodiitdeora://import?d=… in the app. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ImportLinkTest {
@@ -39,7 +39,7 @@ class ImportLinkTest {
             "links":[{"url":"https://blog.naver.com/x/1","title":"제주 흑돼지 맛집","collections":["제주 맛집"]},
             {"url":"https://www.instagram.com/p/X2/","title":"애월 카페","collections":["제주 맛집"]}]}"""
         val d = app.linkbox.data.HtmlExport.encodePayload(json)
-        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geumwoji://import?d=$d"))
+        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("eodiitdeora://import?d=$d"))
             .setClass(ctx, ShareActivity::class.java)
         ActivityScenario.launch<ShareActivity>(intent).also { current = it }.use {
             compose.waitText("링크 2개")

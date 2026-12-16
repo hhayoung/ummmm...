@@ -199,7 +199,7 @@ fun MediaScreen(
                 list.isEmpty() -> EmptyState(
                     if (query.text.isNotEmpty() || query.tags.isNotEmpty() || query.favoritesOnly || query.kind != MediaKind.ALL || (vm.collectionId == null && query.collectionId != null)) "찾는 사진이 없어요" else "아직 모은 사진이 없어요",
                     if (query.text.isNotEmpty()) "다른 단어나 날짜(예: 8월, 2025년)로 찾아보세요."
-                    else "갤러리에서 사진·동영상을 여러 장 고르고\n'공유' → '그 뭐지'를 누르거나\n+ 버튼으로 골라 넣어 보세요.\n\n원본은 갤러리에 그대로 있고, 그 뭐지는 모아 보기만 해요.",
+                    else "갤러리에서 사진·동영상을 여러 장 고르고\n'공유' → '어디있더라'를 누르거나\n+ 버튼으로 골라 넣어 보세요.\n\n원본은 갤러리에 그대로 있고, 어디있더라는 모아 보기만 해요.",
                     icon = Icons.Rounded.PhotoLibrary,
                 )
                 else -> LazyVerticalStaggeredGrid(
@@ -259,8 +259,8 @@ fun MediaScreen(
         onConfirm = { text, _ -> showTagInput = false; vm.addTagsToSelected(text) },
     )
     if (showDelete) ConfirmDialog(
-        title = "그 뭐지에서 뺄까요?",
-        body = "선택한 ${selection.size}개를 그 뭐지에서 뺍니다.\n갤러리에 있는 원본 사진·동영상은 지워지지 않아요.",
+        title = "어디있더라에서 뺄까요?",
+        body = "선택한 ${selection.size}개를 어디있더라에서 뺍니다.\n갤러리에 있는 원본 사진·동영상은 지워지지 않아요.",
         confirmText = "빼기",
         onDismiss = { showDelete = false },
         onConfirm = { showDelete = false; vm.deleteSelected() },

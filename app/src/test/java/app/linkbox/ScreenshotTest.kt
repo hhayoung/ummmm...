@@ -254,7 +254,7 @@ class ScreenshotTest {
         val intent = Intent(ctx, ShareActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT, "봄 제주 여행 코스 추천 https://blog.naver.com/sample/223000000099")
         ActivityScenario.launch<ShareActivity>(intent).also { current = it }.use {
-            compose.waitText("그 뭐지에 저장했어요"); compose.waitText("봄 제주 여행 코스")
+            compose.waitText("어디있더라에 저장했어요"); compose.waitText("봄 제주 여행 코스")
             shot("5_share")
         }
     }
@@ -372,10 +372,10 @@ class ScreenshotTest {
         org.junit.Assert.assertTrue(preview.file.links.all { it.collections == listOf("여행 계획") })
         org.junit.Assert.assertEquals(3, preview.existingLinks)
 
-        // The "그 뭐지에 저장하기" button carries the same links.
+        // The "어디있더라에 저장하기" button carries the same links.
         val href = Regex("id=\"save\" class=\"savebtn\" href=\"([^\"]+)\"").find(html)!!.groupValues[1]
         org.junit.Assert.assertTrue(href.startsWith("intent://import?d="))
-        org.junit.Assert.assertTrue(href.endsWith("#Intent;scheme=geumwoji;end"))
+        org.junit.Assert.assertTrue(href.endsWith("#Intent;scheme=eodiitdeora;end"))
         val d = href.substringAfter("?d=").substringBefore("#")
         val fromButton = repo.parseImport(app.linkbox.data.HtmlExport.decodePayload(d)!!)!!
         org.junit.Assert.assertEquals(preview.file, fromButton.file)

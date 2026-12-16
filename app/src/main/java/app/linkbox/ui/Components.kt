@@ -382,13 +382,13 @@ fun RoundIconButton(
     }
 }
 
-/** "그 뭐지?" wordmark with the mint question mark. */
+/** "어디있더라?" wordmark with the mint question mark. */
 @Composable
 fun Wordmark(modifier: Modifier = Modifier) {
     val accent = MaterialTheme.colorScheme.primary
     Text(
         buildAnnotatedString {
-            append("그 뭐지")
+            append("어디있더라")
             withStyle(SpanStyle(color = accent)) { append("?") }
         },
         style = MaterialTheme.typography.headlineMedium,
@@ -666,7 +666,7 @@ fun ShareChoiceDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (linkCount > 0) {
-                    Choice(Icons.Rounded.Public, "링크를 웹페이지로 공유", "앱이 없어도 브라우저에서 카드로 보여요. 그 뭐지로 열면 한 번에 저장돼요.", onPage)
+                    Choice(Icons.Rounded.Public, "링크를 웹페이지로 공유", "앱이 없어도 브라우저에서 카드로 보여요. 어디있더라로 열면 한 번에 저장돼요.", onPage)
                     Choice(Icons.Rounded.InstallMobile, "웹페이지 + 앱 설치 파일", "앱이 없는 친구용. 설치 파일(zip)을 함께 보내요. 약 9MB", onPageWithApp)
                     Choice(Icons.Rounded.Notes, "링크를 텍스트로 공유", "제목과 주소만 메시지로 보내요.", onText)
                 }

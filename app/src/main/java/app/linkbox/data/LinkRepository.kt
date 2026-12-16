@@ -531,10 +531,10 @@ class LinkRepository(
             val version = runCatching {
                 context.packageManager.getPackageInfo(context.packageName, 0).versionName
             }.getOrNull() ?: ""
-            val out = File(exportDir(), "그뭐지-설치파일-$version.zip")
+            val out = File(exportDir(), "어디있더라-설치파일-$version.zip")
             if (!out.exists() || out.lastModified() < apk.lastModified()) {
                 java.util.zip.ZipOutputStream(out.outputStream().buffered()).use { zip ->
-                    zip.putNextEntry(java.util.zip.ZipEntry("그뭐지-$version.apk"))
+                    zip.putNextEntry(java.util.zip.ZipEntry("어디있더라-$version.apk"))
                     apk.inputStream().use { it.copyTo(zip) }
                     zip.closeEntry()
                     zip.putNextEntry(java.util.zip.ZipEntry("설치방법.txt"))
@@ -549,7 +549,7 @@ class LinkRepository(
     suspend fun exportBackup(out: OutputStream) {
         val file = toExport(dao.allLinks(), personal = true).let { f ->
             f.copy(
-                title = "그 뭐지 전체 백업",
+                title = "어디있더라 전체 백업",
                 collections = dao.allCollections().map { ExportCollection(it.name, it.description) },
                 media = media.toExport(),
             )
@@ -686,14 +686,14 @@ private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
     return out.toByteArray()
 }
 
-private const val INSTALL_GUIDE = """그 뭐지 설치 방법 (안드로이드)
+private const val INSTALL_GUIDE = """어디있더라 설치 방법 (안드로이드)
 
 1. 이 zip 파일을 풀어요. (파일 앱에서 zip을 누르고 '압축 풀기')
-2. 안에 있는 그뭐지-버전.apk 파일을 눌러요.
+2. 안에 있는 어디있더라-버전.apk 파일을 눌러요.
 3. "출처를 알 수 없는 앱" 안내가 나오면 설정에서 허용하고 다시 설치를 눌러요.
-4. 설치가 끝나면 함께 받은 웹페이지(.html) 파일을 누르고 '그 뭐지'로 열면
+4. 설치가 끝나면 함께 받은 웹페이지(.html) 파일을 누르고 '어디있더라'로 열면
    링크가 한 번에 저장돼요.
 
-그 뭐지: 유튜브·인스타·블로그 등에서 '공유' → '그 뭐지'로 링크를 모아 두고
+어디있더라: 유튜브·인스타·블로그 등에서 '공유' → '어디있더라'로 링크를 모아 두고
 제목·요약·태그로 다시 찾는 앱이에요.
 """

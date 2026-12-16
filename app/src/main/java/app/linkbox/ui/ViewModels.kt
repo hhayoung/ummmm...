@@ -326,7 +326,7 @@ class MediaViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
 
     fun deleteSelected() = viewModelScope.launch {
         val ids = selected(); media.delete(ids); clearSelection()
-        _messages.send("${ids.size}개를 그 뭐지에서 뺐어요 (갤러리 원본은 그대로예요)")
+        _messages.send("${ids.size}개를 어디있더라에서 뺐어요 (갤러리 원본은 그대로예요)")
     }
 
     fun addSelectedToCollections(ids: Set<Long>, newName: String?) = viewModelScope.launch {
@@ -400,7 +400,7 @@ class MediaViewerViewModel(app: Application, handle: SavedStateHandle) : Android
     fun setTags(id: Long, t: List<String>) = viewModelScope.launch { media.setTags(id, t) }
     fun redescribe(id: Long) = viewModelScope.launch { media.redescribe(listOf(id)); _messages.send("AI 설명을 다시 만들어요") }
     fun delete(id: Long) = viewModelScope.launch {
-        media.delete(listOf(id)); _messages.send("그 뭐지에서 뺐어요 (갤러리 원본은 그대로예요)")
+        media.delete(listOf(id)); _messages.send("어디있더라에서 뺐어요 (갤러리 원본은 그대로예요)")
     }
     fun setCollections(id: Long, ids: Set<Long>, newName: String?) = viewModelScope.launch {
         val all = ids.toMutableSet()

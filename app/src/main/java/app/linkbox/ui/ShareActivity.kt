@@ -147,7 +147,7 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Links handed over by the "그 뭐지에 저장하기" button of a shared page; always confirmed first. */
+    /** Links handed over by the "어디있더라에 저장하기" button of a shared page; always confirmed first. */
     fun startPayload(d: String?) {
         if (started) return
         started = true
@@ -230,7 +230,7 @@ class ShareActivity : ComponentActivity() {
         val r = s.results
         val msg = when {
             r.size == 1 && r[0].existed -> "이미 저장된 링크예요"
-            r.size == 1 -> "그 뭐지에 저장했어요"
+            r.size == 1 -> "어디있더라에 저장했어요"
             else -> "링크 ${r.size}개를 저장했어요"
         }
         android.widget.Toast.makeText(applicationContext, msg, android.widget.Toast.LENGTH_SHORT).show()
@@ -435,7 +435,7 @@ private fun SavedContent(
         when {
             !single -> "링크 ${results.size}개 저장 (새 링크 ${results.count { !it.existed }}개)"
             existed -> "이미 저장된 링크예요"
-            else -> "그 뭐지에 저장했어요"
+            else -> "어디있더라에 저장했어요"
         },
     )
     Spacer(Modifier.height(12.dp))
@@ -553,7 +553,7 @@ private fun MediaSavedContent(
         if (result.added == 0) "이미 모아 둔 $what" else "$what 모았어요",
     )
     Text(
-        "원본은 갤러리에 그대로 두고, 그 뭐지에서 모아 보고 찾을 수 있어요." +
+        "원본은 갤러리에 그대로 두고, 어디있더라에서 모아 보고 찾을 수 있어요." +
             (if (result.failed > 0) "\n${result.failed}개는 열 수 없어 건너뛰었어요." else ""),
         fontSize = 12.5.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 4.dp),

@@ -238,7 +238,7 @@ fun LinksScreen(
                 list.isEmpty() -> EmptyState(
                     if (query.text.isNotEmpty() || !noFilter) "찾는 게 없어요" else "아직 저장한 게 없어요",
                     if (query.text.isNotEmpty() || !noFilter) "다른 단어로 찾아보거나 위 필터를 지워 보세요."
-                    else "유튜브·인스타·블로그에서 '공유' → '그 뭐지'를 누르거나\n가운데 + 버튼으로 링크를 넣어 보세요.",
+                    else "유튜브·인스타·블로그에서 '공유' → '어디있더라'를 누르거나\n가운데 + 버튼으로 링크를 넣어 보세요.",
                 )
                 else -> {
                     val grouped = query.text.isEmpty() && (query.sort == SortOrder.NEWEST || query.sort == SortOrder.OLDEST)
