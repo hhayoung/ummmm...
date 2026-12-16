@@ -1,0 +1,162 @@
+package app.linkbox.data
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.RawQuery
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Update
+import androidx.sqlite.db.SupportSQLiteQuery
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface LinkDao {
+    @RawQuery(observedEntities = [LinkEntity::class, LinkCollectionRef::class])
+    fun observeLinks(query: SupportSQLiteQuery): Flow<List<LinkEntity>>
+
+    @RawQuery(observedEntities = [LinkEntity::class, LinkCollectionRef::class])
+    suspend fun queryLinks(query: SupportSQLiteQuery): List<LinkEntity>
+
+    @Query("SELECT * FROM links WHERE id = :id")
+    fun observeLink(id: Long): Flow<LinkEntity?>
+
+    @Query("SELECT * FROM links WHERE id = :id")
+    suspend fun getLink(id: Long): LinkEntity?
+
+    @Query("SELECT * FROM links WHERE url = :url LIMIT 1")
+    suspend fun getByUrl(url: String): LinkEntity?
+
+    @Query("SELECT * FROM links WHERE id IN (:ids)")
+    suspend fun getLinks(ids: List<Long>): List<LinkEntity>
+
+    @Query("SELECT * FROM links ORDER BY createdAt ASC")
+    suspend fun allLinks(): List<LinkEntity>
+
+    @Query("SELECT id FROM links ORDER BY lastCheckedAt ASC")
+    suspend fun allIdsByCheckAge(): List<Long>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertLink(link: LinkEntity): Long
+
+    @Update
+    suspend fun updateLink(link: LinkEntity)
+
+    @Query("DELETE FROM links WHERE id IN (:ids)")
+    suspend fun deleteLinks(ids: List<Long>)
+
+    @Query("UPDATE links SET favorite = :fav, updatedAt = :now WHERE id IN (:ids)")
+    suspend fun setFavorite(ids: List<Long>, fav: Boolean, now: Long)
+
+    @Query("SELECT id FROM links WHERE fetchStatus = :status")
+    suspend fun idsWithFetchStatus(status: Int): List<Long>
+
+    @Query("SELECT id FROM links")
+    suspend fun allIds(): List<Long>
+
+    @Query("SELECT platform, COUNT(*) AS count FROM links GROUP BY platform ORDER BY count DESC")
+    fun observePlatformCounts(): Flow<List<PlatformCount>>
+
+    @Query("SELECT tags FROM links WHERE tags != ''")
+    fun observeAllTags(): Flow<List<String>>
+
+    @Query("SELECT COUNT(*) FROM links")
+    fun observeCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM links WHERE linkStatus = ${LinkStatus.DEAD}")
+    fun observeDeadCount(): Flow<Int>
+
+    // ---------- collections ----------
+
+    @Query(
+        """
+        SELECT c.*,
+          (SELECT COUNT(*) FROM link_collection r WHERE r.collectionId = c.id) AS linkCount,
+          (SELECT l.imageUrl FROM link_collection r2 JOIN links l ON l.id = r2.linkId
+             WHERE r2.collectionId = c.id AND (l.imageUrl IS NOT NULL OR l.thumbPath IS NOT NULL)
+             ORDER BY r2.addedAt DESC LIMIT 1) AS coverImage,
+          (SELECT l.thumbPath FROM link_collection r3 JOIN links l ON l.id = r3.linkId
+             WHERE r3.collectionId = c.id AND (l.imageUrl IS NOT NULL OR l.thumbPath IS NOT NULL)
+             ORDER BY r3.addedAt DESC LIMIT 1) AS coverThumb
+        FROM collections c ORDER BY c.name COLLATE NOCASE
+        """
+    )
+    fun observeCollections(): Flow<List<CollectionWithCount>>
+
+    @Query(
+        "SELECT r.collectionId AS collectionId, l.thumbPath AS thumbPath, l.imageUrl AS imageUrl " +
+            "FROM link_collection r JOIN links l ON l.id = r.linkId " +
+            "WHERE l.thumbPath IS NOT NULL OR l.imageUrl IS NOT NULL ORDER BY r.addedAt DESC"
+    )
+    fun observeCoverRows(): Flow<List<CoverRow>>
+
+    @Query("SELECT * FROM collections ORDER BY name COLLATE NOCASE")
+    suspend fun allCollections(): List<CollectionEntity>
+
+    @Query("SELECT * FROM collections WHERE id = :id")
+    fun observeCollection(id: Long): Flow<CollectionEntity?>
+
+    @Query("SELECT * FROM collections WHERE id = :id")
+    suspend fun getCollection(id: Long): CollectionEntity?
+
+    @Query("SELECT * FROM collections WHERE name = :name LIMIT 1")
+    suspend fun getCollectionByName(name: String): CollectionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertCollection(c: CollectionEntity): Long
+
+    @Update
+    suspend fun updateCollection(c: CollectionEntity)
+
+    @Query("DELETE FROM collections WHERE id = :id")
+    suspend fun deleteCollection(id: Long)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertRefs(refs: List<LinkCollectionRef>)
+
+    @Query("DELETE FROM link_collection WHERE collectionId = :collectionId AND linkId IN (:linkIds)")
+    suspend fun removeRefs(collectionId: Long, linkIds: List<Long>)
+
+    @Query("SELECT collectionId FROM link_collection WHERE linkId = :linkId")
+    fun observeCollectionIdsForLink(linkId: Long): Flow<List<Long>>
+
+    @Query("SELECT collectionId FROM link_collection WHERE linkId = :linkId")
+    suspend fun collectionIdsForLink(linkId: Long): List<Long>
+
+    @Query(
+        "SELECT l.* FROM links l JOIN link_collection r ON r.linkId = l.id " +
+            "WHERE r.collectionId = :collectionId ORDER BY r.addedAt DESC"
+    )
+    suspend fun linksInCollection(collectionId: Long): List<LinkEntity>
+
+    @Query(
+        "SELECT c.name FROM collections c JOIN link_collection r ON r.collectionId = c.id " +
+            "WHERE r.linkId = :linkId ORDER BY c.name"
+    )
+    suspend fun collectionNamesForLink(linkId: Long): List<String>
+}
+
+@Database(
+    entities = [LinkEntity::class, CollectionEntity::class, LinkCollectionRef::class],
+    version = 2,
+    exportSchema = false,
+)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun dao(): LinkDao
+
+    companion object {
+        fun build(context: Context): AppDatabase =
+            Room.databaseBuilder(context, AppDatabase::class.java, "linkbox.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
+
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE links ADD COLUMN thumbAspect REAL NOT NULL DEFAULT 0")
+            }
+        }
+    }
+}

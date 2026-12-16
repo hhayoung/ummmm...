@@ -1,0 +1,601 @@
+package app.linkbox.data
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.core.content.FileProvider
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import app.linkbox.fetch.LinkSummarizer
+import app.linkbox.fetch.MetadataFetcher
+import app.linkbox.fetch.UrlUtils
+import app.linkbox.widget.WidgetUpdater
+import app.linkbox.work.CheckWorker
+import app.linkbox.work.FetchWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+data class AddResult(val linkId: Long, val existed: Boolean)
+
+class LinkRepository(
+    private val context: Context,
+    db: AppDatabase,
+    private val appScope: CoroutineScope,
+) {
+    val dao = db.dao()
+    val prefs = Prefs(context)
+    private val _ui = kotlinx.coroutines.flow.MutableStateFlow(UiSettings(prefs.fontScale, prefs.themeMode))
+    val uiSettings: kotlinx.coroutines.flow.StateFlow<UiSettings> = _ui
+
+    fun setFontScale(v: Float) {
+        prefs.fontScale = v; _ui.value = _ui.value.copy(fontScale = v); widgets.requestUpdate()
+    }
+
+    fun setThemeMode(v: Int) {
+        prefs.themeMode = v; _ui.value = _ui.value.copy(themeMode = v); widgets.requestUpdate()
+    }
+    val fetcher = MetadataFetcher()
+    val summarizer = LinkSummarizer(context)
+    private val widgets = WidgetUpdater(context, appScope)
+    private val work get() = WorkManager.getInstance(context)
+
+    val json = Json {
+        ignoreUnknownKeys = true
+        prettyPrint = true
+        encodeDefaults = false
+        explicitNulls = false
+    }
+
+    // ------------------------------------------------------------------ observe
+
+    fun observeLinks(q: LinkQuery): Flow<List<LinkEntity>> = dao.observeLinks(q.toSql())
+    fun observeLink(id: Long) = dao.observeLink(id)
+    fun observeCollections() = dao.observeCollections()
+    fun observeCollection(id: Long) = dao.observeCollection(id)
+
+    /** Up to four cover images (local thumbnail path or remote URL) per collection. */
+    fun observeCollectionCovers(): Flow<Map<Long, List<String>>> = dao.observeCoverRows().map { rows ->
+        rows.groupBy { it.collectionId }.mapValues { (_, list) ->
+            list.mapNotNull { r -> r.thumbPath?.takeIf { File(it).exists() } ?: r.imageUrl }.take(4)
+        }
+    }.flowOn(kotlinx.coroutines.Dispatchers.IO)
+    fun observeCollectionIdsForLink(id: Long) = dao.observeCollectionIdsForLink(id)
+    fun observePlatformCounts() = dao.observePlatformCounts()
+    fun observeCount() = dao.observeCount()
+    fun observeDeadCount() = dao.observeDeadCount()
+
+    /** All user tags ordered by how often they are used. */
+    fun observeTags(): Flow<List<String>> = dao.observeAllTags().map { rows ->
+        rows.flatMap { Tags.parse(it) }.groupingBy { it }.eachCount()
+            .entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { it.key }
+    }
+
+    suspend fun getLink(id: Long) = dao.getLink(id)
+    suspend fun queryLinks(q: LinkQuery) = dao.queryLinks(q.toSql())
+
+    // ------------------------------------------------------------------ add
+
+    /** Saves every URL found in shared text. */
+    suspend fun addFromText(text: String, subject: String? = null): List<AddResult> {
+        val urls = UrlUtils.extractUrls(text)
+        if (urls.isEmpty()) return emptyList()
+        val hintTitle = if (urls.size == 1) {
+            subject?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("http") }
+                ?: UrlUtils.textWithoutUrls(text).takeIf { it.length in 2..200 }
+        } else null
+        return urls.map { addUrl(it, hintTitle) }
+    }
+
+    suspend fun addUrl(rawUrl: String, hintTitle: String? = null): AddResult {
+        val url = UrlUtils.normalize(rawUrl)
+        dao.getByUrl(url)?.let { return AddResult(it.id, true) }
+        val now = System.currentTimeMillis()
+        val id = dao.insertLink(
+            LinkEntity(
+                url = url,
+                title = hintTitle ?: "",
+                platform = Platform.fromUrl(url).name,
+                fetchStatus = FetchStatus.PENDING,
+                createdAt = now,
+                updatedAt = now,
+            )
+        )
+        if (id <= 0) return AddResult(dao.getByUrl(url)?.id ?: -1, true)
+        enqueueFetch(id)
+        widgets.requestUpdate()
+        return AddResult(id, false)
+    }
+
+    // ------------------------------------------------------------------ fetching
+
+    fun enqueueFetch(id: Long) {
+        val req = OneTimeWorkRequestBuilder<FetchWorker>()
+            .setInputData(workDataOf(FetchWorker.KEY_ID to id))
+            .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build()
+        work.enqueueUniqueWork("fetch-$id", ExistingWorkPolicy.REPLACE, req)
+    }
+
+    suspend fun refetch(id: Long) {
+        dao.getLink(id)?.let { dao.updateLink(it.copy(fetchStatus = FetchStatus.PENDING)) }
+        enqueueFetch(id)
+    }
+
+    suspend fun refetchMany(ids: List<Long>): Int {
+        ids.forEach { refetch(it) }
+        return ids.size
+    }
+
+    suspend fun retryFailed(): Int = refetchMany(dao.idsWithFetchStatus(FetchStatus.FAILED))
+    suspend fun refetchAll(): Int = refetchMany(dao.allIds())
+
+    /** Called by [FetchWorker]. Throws IOException on network problems so the worker can retry. */
+    suspend fun performFetch(id: Long) {
+        val link = dao.getLink(id) ?: return
+        val meta = fetcher.fetch(link.url)
+
+        val resolved = UrlUtils.normalize(meta.finalUrl)
+        val newUrl = if (resolved != link.url && dao.getByUrl(resolved) == null && looksCanonical(link.url, resolved)
+        ) resolved else link.url
+        val platform = Platform.fromUrl(newUrl)
+
+        var updated = link.copy(
+            url = newUrl,
+            platform = platform.name,
+            title = when {
+                link.titleEdited -> link.title
+                !meta.title.isNullOrBlank() -> meta.title.take(300)
+                link.title.isNotBlank() -> link.title
+                else -> UrlUtils.fallbackTitle(newUrl)
+            },
+            description = meta.description?.take(5000) ?: link.description,
+            imageUrl = meta.imageUrl ?: link.imageUrl,
+            siteName = meta.siteName ?: link.siteName.ifBlank { platform.label.takeIf { platform != Platform.WEB } ?: "" },
+            author = meta.author ?: link.author,
+            keywords = meta.keywords.joinToString(" ").take(2000),
+            contentText = meta.contentText ?: link.contentText,
+            fetchStatus = FetchStatus.OK,
+            linkStatus = LinkStatus.ALIVE,
+            deadStrikes = 0,
+            lastCheckedAt = System.currentTimeMillis(),
+            updatedAt = System.currentTimeMillis(),
+        )
+        dao.updateLink(updated)
+        widgets.requestUpdate()
+
+        // Thumbnail (stored locally because social CDN links expire).
+        val img = updated.imageUrl
+        if (!img.isNullOrBlank()) {
+            saveThumbnail(updated.id, img, updated.url)?.let { (path, aspect) ->
+                updated.thumbPath?.takeIf { it != path }?.let { File(it).delete() }
+                updated = updated.copy(thumbPath = path, thumbAspect = aspect)
+                dao.updateLink(updated)
+                widgets.requestUpdate()
+            }
+        }
+
+        // Summary.
+        makeSummary(updated)?.let { dao.updateLink(it) }
+    }
+
+    /** Only adopt the redirected URL when it is a real page, not a login wall or home page. */
+    private fun looksCanonical(original: String, resolved: String): Boolean {
+        val lower = resolved.lowercase()
+        if (listOf("/login", "/accounts/login", "/signin", "nidlogin", "/auth").any { lower.contains(it) }) return false
+        val path = runCatching { java.net.URI(resolved).path ?: "" }.getOrDefault("")
+        return path.length > 1 || runCatching { java.net.URI(original).path ?: "" }.getOrDefault("").length <= 1
+    }
+
+    private suspend fun makeSummary(link: LinkEntity): LinkEntity? {
+        val source = listOf(link.contentText, link.description).maxByOrNull { it.length } ?: ""
+        val result = runCatching { summarizer.summarize(link.title, source, prefs.aiSummary) }.getOrNull()
+        return when {
+            result != null -> link.copy(
+                summary = result.text,
+                summaryType = if (result.isAi) SummaryType.AI else SummaryType.EXTRACT,
+            )
+            link.description.isNotBlank() -> link.copy(
+                summary = link.description.lines().filter { it.isNotBlank() }.take(3).joinToString("\n").take(400),
+                summaryType = SummaryType.CAPTION,
+            )
+            else -> null
+        }
+    }
+
+    suspend fun resummarize(id: Long): Boolean {
+        val link = dao.getLink(id) ?: return false
+        val updated = makeSummary(link) ?: return false
+        dao.updateLink(updated.copy(updatedAt = System.currentTimeMillis()))
+        return updated.summaryType == SummaryType.AI
+    }
+
+    suspend fun markFetchFailed(id: Long) {
+        val link = dao.getLink(id) ?: return
+        dao.updateLink(
+            link.copy(
+                fetchStatus = FetchStatus.FAILED,
+                title = link.title.ifBlank { UrlUtils.fallbackTitle(link.url) },
+            )
+        )
+        widgets.requestUpdate()
+    }
+
+    private suspend fun saveThumbnail(id: Long, imageUrl: String, pageUrl: String): Pair<String, Float>? =
+        withContext(Dispatchers.IO) {
+            val bytes = fetcher.downloadBytes(imageUrl, pageUrl) ?: return@withContext null
+            runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth <= 0) return@withContext null
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= 480) sample *= 2
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                }) ?: return@withContext null
+                val dir = File(context.filesDir, "thumbs").apply { mkdirs() }
+                val file = File(dir, "${id}_${System.currentTimeMillis()}.jpg")
+                file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+                val aspect = bmp.width.toFloat() / bmp.height.coerceAtLeast(1)
+                bmp.recycle()
+                file.absolutePath to aspect
+            }.getOrNull()
+        }
+
+    // ------------------------------------------------------------------ liveness
+
+    /**
+     * Checks one link. With [confirmNow] a dead result is re-checked right away (manual check);
+     * otherwise a link must fail on two separate runs before it is marked dead.
+     * Returns the new status, or null when the network was unavailable.
+     */
+    suspend fun checkLink(id: Long, confirmNow: Boolean): Int? {
+        val link = dao.getLink(id) ?: return null
+        var status = try {
+            fetcher.check(link.url)
+        } catch (e: IOException) {
+            return null
+        }
+        if (status == LinkStatus.DEAD && confirmNow) {
+            kotlinx.coroutines.delay(2000)
+            status = try { fetcher.check(link.url) } catch (e: IOException) { return null }
+        }
+        val now = System.currentTimeMillis()
+        val fresh = dao.getLink(id) ?: return null
+        val updated = when (status) {
+            LinkStatus.DEAD -> {
+                val strikes = fresh.deadStrikes + 1
+                val confirmed = confirmNow || strikes >= 2
+                fresh.copy(
+                    deadStrikes = strikes,
+                    linkStatus = if (confirmed) LinkStatus.DEAD else fresh.linkStatus,
+                    lastCheckedAt = now,
+                )
+            }
+            else -> fresh.copy(linkStatus = status, deadStrikes = 0, lastCheckedAt = now)
+        }
+        dao.updateLink(updated)
+        return updated.linkStatus
+    }
+
+    fun startCheckAllNow() {
+        val req = OneTimeWorkRequestBuilder<CheckWorker>()
+            .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
+            .setInputData(workDataOf(CheckWorker.KEY_MANUAL to true))
+            .build()
+        work.enqueueUniqueWork("check-all-now", ExistingWorkPolicy.KEEP, req)
+    }
+
+    fun schedulePeriodicCheck() {
+        if (!prefs.autoCheck) {
+            work.cancelUniqueWork("check-periodic")
+            return
+        }
+        val req = PeriodicWorkRequestBuilder<CheckWorker>(7, TimeUnit.DAYS)
+            .setConstraints(
+                Constraints(
+                    requiredNetworkType = NetworkType.UNMETERED,
+                    requiresCharging = true,
+                    requiresBatteryNotLow = true,
+                )
+            )
+            .setInitialDelay(1, TimeUnit.DAYS)
+            .build()
+        work.enqueueUniquePeriodicWork("check-periodic", ExistingPeriodicWorkPolicy.KEEP, req)
+    }
+
+    fun observeCheckAllRunning(): Flow<Boolean> =
+        work.getWorkInfosForUniqueWorkFlow("check-all-now").map { infos -> infos.any { !it.state.isFinished } }
+
+    // ------------------------------------------------------------------ edit
+
+    suspend fun update(link: LinkEntity) {
+        dao.updateLink(link.copy(updatedAt = System.currentTimeMillis()))
+        widgets.requestUpdate()
+    }
+
+    suspend fun setTitle(id: Long, title: String) {
+        val l = dao.getLink(id) ?: return
+        update(l.copy(title = title.trim(), titleEdited = title.isNotBlank()))
+    }
+
+    suspend fun setMemo(id: Long, memo: String) {
+        val l = dao.getLink(id) ?: return
+        update(l.copy(memo = memo.trim()))
+    }
+
+    suspend fun setTags(id: Long, tags: List<String>) {
+        val l = dao.getLink(id) ?: return
+        update(l.copy(tags = Tags.join(tags)))
+    }
+
+    suspend fun addTags(ids: List<Long>, tags: List<String>) {
+        dao.getLinks(ids).forEach { l -> update(l.copy(tags = Tags.join(l.tagList + tags))) }
+    }
+
+    suspend fun toggleFavorite(id: Long) {
+        val l = dao.getLink(id) ?: return
+        update(l.copy(favorite = !l.favorite))
+    }
+
+    suspend fun setFavorite(ids: List<Long>, fav: Boolean) {
+        dao.setFavorite(ids, fav, System.currentTimeMillis())
+        widgets.requestUpdate()
+    }
+
+    suspend fun delete(ids: List<Long>) {
+        dao.getLinks(ids).forEach { l -> l.thumbPath?.let { File(it).delete() } }
+        dao.deleteLinks(ids)
+        ids.forEach { work.cancelUniqueWork("fetch-$it") }
+        widgets.requestUpdate()
+    }
+
+    // ------------------------------------------------------------------ collections
+
+    suspend fun createCollection(name: String, description: String = ""): Long {
+        val n = name.trim()
+        if (n.isEmpty()) return -1
+        dao.getCollectionByName(n)?.let { return it.id }
+        val id = dao.insertCollection(CollectionEntity(name = n, description = description.trim()))
+        return if (id > 0) id else dao.getCollectionByName(n)?.id ?: -1
+    }
+
+    suspend fun updateCollection(id: Long, name: String, description: String): Boolean {
+        val c = dao.getCollection(id) ?: return false
+        val other = dao.getCollectionByName(name.trim())
+        if (other != null && other.id != id) return false
+        dao.updateCollection(c.copy(name = name.trim(), description = description.trim()))
+        widgets.requestUpdate()
+        return true
+    }
+
+    suspend fun deleteCollection(id: Long) {
+        dao.deleteCollection(id)
+        widgets.requestUpdate()
+    }
+
+    suspend fun addToCollections(linkIds: List<Long>, collectionIds: Collection<Long>) {
+        val now = System.currentTimeMillis()
+        dao.insertRefs(collectionIds.flatMap { c -> linkIds.map { LinkCollectionRef(it, c, now) } })
+        widgets.requestUpdate()
+    }
+
+    suspend fun removeFromCollection(collectionId: Long, linkIds: List<Long>) {
+        dao.removeRefs(collectionId, linkIds)
+        widgets.requestUpdate()
+    }
+
+    suspend fun setLinkCollections(linkId: Long, collectionIds: Set<Long>) {
+        val current = dao.collectionIdsForLink(linkId).toSet()
+        (current - collectionIds).forEach { dao.removeRefs(it, listOf(linkId)) }
+        addToCollections(listOf(linkId), collectionIds - current)
+    }
+
+    suspend fun toggleLinkInCollection(linkId: Long, collectionId: Long) {
+        val current = dao.collectionIdsForLink(linkId)
+        if (collectionId in current) dao.removeRefs(collectionId, listOf(linkId))
+        else addToCollections(listOf(linkId), listOf(collectionId))
+        widgets.requestUpdate()
+    }
+
+    suspend fun getCollection(id: Long) = dao.getCollection(id)
+
+    // ------------------------------------------------------------------ export
+
+    private suspend fun toExport(links: List<LinkEntity>, personal: Boolean): LinkBoxFile {
+        val collectionNames = mutableSetOf<String>()
+        val exported = links.map { l ->
+            val cols = dao.collectionNamesForLink(l.id)
+            collectionNames += cols
+            ExportLink(
+                url = l.url, title = l.title, description = l.description, imageUrl = l.imageUrl,
+                siteName = l.siteName, author = l.author, platform = l.platform, tags = l.tagList,
+                keywords = l.keywords, summary = l.summary, summaryType = l.summaryType,
+                contentText = if (personal) l.contentText else "",
+                memo = if (personal) l.memo else "",
+                favorite = personal && l.favorite,
+                createdAt = l.createdAt,
+                collections = cols,
+            )
+        }
+        val all = dao.allCollections().filter { it.name in collectionNames }
+        return LinkBoxFile(
+            collections = all.map { ExportCollection(it.name, it.description) },
+            links = exported,
+        )
+    }
+
+    /** Writes a share file for a collection into the cache and returns a content:// Uri. */
+    suspend fun exportCollectionForShare(collectionId: Long): Uri? {
+        val c = dao.getCollection(collectionId) ?: return null
+        val links = dao.linksInCollection(collectionId)
+        val file = toExport(links, personal = false).let { f ->
+            // In a shared collection file each link belongs only to that collection.
+            f.copy(
+                title = c.name,
+                collections = listOf(ExportCollection(c.name, c.description)),
+                links = f.links.map { it.copy(collections = listOf(c.name)) },
+            )
+        }
+        return writeShareFile(c.name, file)
+    }
+
+    suspend fun exportLinksForShare(ids: List<Long>, name: String): Uri? {
+        val links = dao.getLinks(ids).sortedByDescending { it.createdAt }
+        val file = toExport(links, personal = false).copy(title = name)
+        return writeShareFile(name, file)
+    }
+
+    private suspend fun writeShareFile(name: String, file: LinkBoxFile): Uri = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000) it.delete() }
+        val safe = name.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").take(60).ifBlank { "links" }
+        val out = File(dir, safe + LinkBoxFile.EXTENSION)
+        out.writeText(json.encodeToString(file))
+        FileProvider.getUriForFile(context, context.packageName + ".fileprovider", out)
+    }
+
+    suspend fun exportBackup(out: OutputStream) {
+        val file = toExport(dao.allLinks(), personal = true).let { f ->
+            f.copy(title = "그 뭐지 전체 백업", collections = dao.allCollections().map { ExportCollection(it.name, it.description) })
+        }
+        withContext(Dispatchers.IO) { out.write(json.encodeToString(file).toByteArray()) }
+    }
+
+    fun backupFileName(): String =
+        "linkbox-backup-" + SimpleDateFormat("yyyyMMdd", Locale.KOREA).format(Date()) + LinkBoxFile.EXTENSION
+
+    suspend fun textList(links: List<LinkEntity>, header: String?): String = buildString {
+        if (!header.isNullOrBlank()) append("📁 ").append(header).append("\n\n")
+        links.forEach { l ->
+            append("• ").append(l.displayTitle).append('\n').append(l.url).append("\n\n")
+        }
+    }.trim()
+
+    suspend fun textListForCollection(collectionId: Long): String {
+        val c = dao.getCollection(collectionId)
+        return textList(dao.linksInCollection(collectionId), c?.name)
+    }
+
+    // ------------------------------------------------------------------ import
+
+    suspend fun readImport(uri: Uri): ImportPreview? = withContext(Dispatchers.IO) {
+        val text = context.contentResolver.openInputStream(uri)?.use { input ->
+            val bytes = input.readNBytesCompat(20 * 1024 * 1024)
+            String(bytes, Charsets.UTF_8)
+        } ?: return@withContext null
+        parseImport(text)
+    }
+
+    suspend fun parseImport(text: String): ImportPreview? {
+        val trimmed = text.trimStart('﻿', ' ', '\n', '\r', '\t')
+        val parsed = if (trimmed.startsWith("{")) {
+            runCatching { json.decodeFromString<LinkBoxFile>(trimmed) }.getOrNull()
+                ?.takeIf { it.links.isNotEmpty() || it.format == LinkBoxFile.FORMAT }
+        } else null
+        val file = parsed ?: run {
+            val urls = UrlUtils.extractUrls(trimmed)
+            if (urls.isEmpty()) return null
+            LinkBoxFile(links = urls.map { ExportLink(url = it) })
+        }
+        var existing = 0
+        val seen = HashSet<String>()
+        for (l in file.links) {
+            val u = UrlUtils.normalize(l.url)
+            if (!seen.add(u) || dao.getByUrl(u) != null) existing++
+        }
+        return ImportPreview(file, file.links.size - existing, existing, parsed == null)
+    }
+
+    suspend fun applyImport(file: LinkBoxFile): ImportResult {
+        val colIds = HashMap<String, Long>()
+        var createdCollections = 0
+        for (c in file.collections) {
+            val existed = dao.getCollectionByName(c.name.trim()) != null
+            colIds[c.name] = createCollection(c.name, c.description)
+            if (!existed) createdCollections++
+        }
+        var added = 0
+        var merged = 0
+        for (l in file.links) {
+            val url = UrlUtils.normalize(l.url)
+            val existing = dao.getByUrl(url)
+            val linkId: Long
+            if (existing != null) {
+                merged++
+                linkId = existing.id
+                val mergedTags = Tags.join(existing.tagList + l.tags)
+                dao.updateLink(
+                    existing.copy(
+                        tags = mergedTags,
+                        memo = existing.memo.ifBlank { l.memo },
+                        favorite = existing.favorite || l.favorite,
+                        summary = existing.summary.ifBlank { l.summary },
+                        summaryType = if (existing.summary.isBlank()) l.summaryType else existing.summaryType,
+                    )
+                )
+            } else {
+                val hasMeta = l.title.isNotBlank()
+                linkId = dao.insertLink(
+                    LinkEntity(
+                        url = url, title = l.title, description = l.description, imageUrl = l.imageUrl,
+                        siteName = l.siteName, author = l.author,
+                        platform = Platform.fromUrl(url).name,
+                        keywords = l.keywords, summary = l.summary, summaryType = l.summaryType,
+                        contentText = l.contentText, tags = Tags.join(l.tags), memo = l.memo,
+                        favorite = l.favorite,
+                        fetchStatus = if (hasMeta) FetchStatus.OK else FetchStatus.PENDING,
+                        createdAt = l.createdAt, updatedAt = System.currentTimeMillis(),
+                    )
+                )
+                if (linkId <= 0) continue
+                added++
+                // Fetch again to get a local thumbnail and fresh info.
+                enqueueFetch(linkId)
+            }
+            val ids = l.collections.mapNotNull { name ->
+                colIds[name] ?: createCollection(name).also { if (it > 0) { colIds[name] = it; createdCollections++ } }
+            }.filter { it > 0 }
+            if (ids.isNotEmpty()) addToCollections(listOf(linkId), ids)
+        }
+        widgets.requestUpdate()
+        return ImportResult(added, merged, createdCollections)
+    }
+
+    fun shutdown() = summarizer.close()
+}
+
+private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(16 * 1024)
+    var total = 0
+    while (total < limit) {
+        val n = read(buf, 0, minOf(buf.size, limit - total))
+        if (n < 0) break
+        out.write(buf, 0, n)
+        total += n
+    }
+    return out.toByteArray()
+}

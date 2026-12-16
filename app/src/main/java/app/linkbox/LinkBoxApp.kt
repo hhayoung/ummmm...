@@ -1,0 +1,23 @@
+package app.linkbox
+
+import android.app.Application
+import android.content.Context
+import app.linkbox.data.AppDatabase
+import app.linkbox.data.LinkRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+class LinkBoxApp : Application() {
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    lateinit var repository: LinkRepository
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        repository = LinkRepository(this, AppDatabase.build(this), appScope)
+        runCatching { repository.schedulePeriodicCheck() }
+    }
+}
+
+val Context.repo: LinkRepository get() = (applicationContext as LinkBoxApp).repository

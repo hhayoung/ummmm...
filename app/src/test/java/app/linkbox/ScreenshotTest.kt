@@ -1,0 +1,234 @@
+package app.linkbox
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.testing.WorkManagerTestInitHelper
+import app.linkbox.data.CollectionEntity
+import app.linkbox.data.FetchStatus
+import app.linkbox.data.LinkCollectionRef
+import app.linkbox.data.LinkEntity
+import app.linkbox.data.LinkStatus
+import app.linkbox.data.Platform
+import app.linkbox.data.SummaryType
+import app.linkbox.data.Tags
+import app.linkbox.ui.MainActivity
+import app.linkbox.ui.ShareActivity
+import kotlinx.coroutines.runBlocking
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w412dp-h915dp-xxhdpi")
+class ScreenshotTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private val ctx: Context get() = ApplicationProvider.getApplicationContext()
+    private val outDir = File(System.getProperty("user.dir"), "../screenshots").apply { mkdirs() }
+
+    @Before fun seed() {
+        runCatching { WorkManagerTestInitHelper.initializeTestWorkManager(ctx) }
+        // Hardware bitmaps cannot be drawn into the software canvas used for screenshots.
+        coil.Coil.setImageLoader(coil.ImageLoader.Builder(ctx).allowHardware(false).crossfade(false).build())
+        val dao = ctx.repo.dao
+        runBlocking {
+            if (dao.allLinks().isNotEmpty()) return@runBlocking
+            val now = System.currentTimeMillis()
+            val day = 86_400_000L
+            fun thumb(name: String, c1: Int, c2: Int, w: Int = 480, h: Int = 270): String {
+                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val p = Paint().apply { shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), c1, c2, Shader.TileMode.CLAMP) }
+                val cv = Canvas(bmp)
+                cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+                val dot = Paint().apply { color = 0x40FFFFFF; isAntiAlias = true }
+                cv.drawCircle(w * 0.72f, h * 0.32f, minOf(w, h) * 0.22f, dot)
+                cv.drawRect(0f, h * 0.78f, w.toFloat(), h.toFloat(), Paint().apply { color = 0x26000000 })
+                val f = File(ctx.filesDir, "thumbs/$name.jpg").apply { parentFile!!.mkdirs() }
+                f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                return f.absolutePath
+            }
+            val links = listOf(
+                LinkEntity(
+                    url = "https://www.youtube.com/watch?v=abc123XYZ_1",
+                    title = "제주도 3박4일 캠핑 브이로그 | 협재 해변 캠핑장 추천",
+                    author = "캠핑하는 주말", siteName = "YouTube", platform = Platform.YOUTUBE.name,
+                    description = "제주 서쪽 해안 캠핑장 세 곳을 직접 다녀왔습니다.",
+                    summary = "제주 서쪽 협재·금능 해변 근처 캠핑장 3곳을 비교했다\n바람이 강한 날을 대비한 타프 설치 요령을 소개한다\n예약은 최소 2주 전에 하는 것이 좋다",
+                    summaryType = SummaryType.AI, tags = Tags.join(listOf("여행", "캠핑", "제주")),
+                    favorite = true, fetchStatus = FetchStatus.OK, linkStatus = LinkStatus.ALIVE,
+                    thumbPath = thumb("1", 0xFF1E88E5.toInt(), 0xFF26C6DA.toInt()), thumbAspect = 16f / 9f,
+                    memo = "8월 여행 때 참고. 금능 캠핑장 1순위", createdAt = now - day / 3,
+                    keywords = "캠핑 제주 브이로그 #캠핑 #제주여행",
+                    contentText = "제주 서쪽 해안 캠핑장 세 곳을 직접 다녀왔습니다. 협재 해변 캠핑장은 바다가 가깝고...",
+                ),
+                LinkEntity(
+                    url = "https://blog.naver.com/sample/223000000001",
+                    title = "성수동 브런치 카페 5곳 솔직 후기 (주차 정보 포함)",
+                    author = "맛집탐방러", siteName = "네이버 블로그", platform = Platform.NAVER_BLOG.name,
+                    summary = "성수동 브런치 카페 다섯 곳의 메뉴와 가격을 정리했다\n주말 오전 11시 전에 가야 대기가 짧다\n두 곳은 근처 공영주차장을 이용해야 한다",
+                    summaryType = SummaryType.EXTRACT, tags = Tags.join(listOf("카페", "서울")),
+                    fetchStatus = FetchStatus.OK, linkStatus = LinkStatus.ALIVE,
+                    thumbPath = thumb("2", 0xFF8D6E63.toInt(), 0xFFFFCC80.toInt(), 400, 400), thumbAspect = 1f, createdAt = now - day,
+                ),
+                LinkEntity(
+                    url = "https://www.instagram.com/p/SAMPLE01/",
+                    title = "홈카페 레시피 ☕ 5분 달고나 라떼",
+                    author = "homecafe.daily", siteName = "Instagram", platform = Platform.INSTAGRAM.name,
+                    description = "집에서 5분이면 만드는 달고나 라떼 레시피 #홈카페 #레시피",
+                    summary = "집에서 5분이면 만드는 달고나 라떼 레시피 #홈카페 #레시피", summaryType = SummaryType.CAPTION,
+                    tags = Tags.join(listOf("레시피")), fetchStatus = FetchStatus.OK, linkStatus = LinkStatus.UNVERIFIABLE,
+                    thumbPath = thumb("3", 0xFFE1306C.toInt(), 0xFFFFB74D.toInt(), 400, 500), thumbAspect = 0.8f, createdAt = now - 2 * day,
+                ),
+                LinkEntity(
+                    url = "https://dev.example.com/kotlin-coroutines-guide",
+                    title = "초보자를 위한 코틀린 코루틴 완벽 가이드",
+                    siteName = "개발 노트", platform = Platform.WEB.name,
+                    summary = "코루틴은 가벼운 스레드처럼 동작하는 비동기 처리 방식이다\nlaunch와 async의 차이를 예제로 설명한다\n구조화된 동시성으로 작업 취소를 안전하게 다룬다",
+                    summaryType = SummaryType.AI, tags = Tags.join(listOf("공부", "코틀린")),
+                    fetchStatus = FetchStatus.OK, linkStatus = LinkStatus.ALIVE, createdAt = now - 4 * day,
+                    thumbPath = thumb("4", 0xFF7E57C2.toInt(), 0xFF42A5F5.toInt(), 480, 300), thumbAspect = 1.6f,
+                ),
+                LinkEntity(
+                    url = "https://www.youtube.com/watch?v=shorts00001",
+                    title = "10분 전신 홈트 루틴 (층간소음 없음)", author = "매일운동", siteName = "YouTube",
+                    platform = Platform.YOUTUBE.name, tags = Tags.join(listOf("운동")),
+                    summary = "점프 없이 할 수 있는 전신 운동 8가지를 소개한다\n각 동작 40초, 휴식 20초로 진행한다\n주 3회 이상 하면 효과가 좋다",
+                    summaryType = SummaryType.AI, fetchStatus = FetchStatus.OK, linkStatus = LinkStatus.ALIVE,
+                    thumbPath = thumb("5", 0xFF43A047.toInt(), 0xFFD4E157.toInt()), thumbAspect = 16f / 9f,
+                    createdAt = now - 5 * 60_000,
+                ),
+                LinkEntity(
+                    url = "https://www.instagram.com/p/SAMPLE02/",
+                    title = "을지로 노포 골목 투어", author = "seoul.walker", siteName = "Instagram",
+                    platform = Platform.INSTAGRAM.name, favorite = true,
+                    summary = "을지로 3가 노포 골목 투어 코스 #서울여행 #노포", summaryType = SummaryType.CAPTION,
+                    fetchStatus = FetchStatus.OK, linkStatus = LinkStatus.UNVERIFIABLE, tags = Tags.join(listOf("서울")),
+                    thumbPath = thumb("6", 0xFFFF7043.toInt(), 0xFF5D4037.toInt(), 400, 500), thumbAspect = 0.8f,
+                    createdAt = now - 3 * day,
+                ),
+                LinkEntity(
+                    url = "https://www.facebook.com/events/000000000",
+                    title = "동네 플리마켓 12월 일정 안내", siteName = "Facebook", platform = Platform.FACEBOOK.name,
+                    fetchStatus = FetchStatus.OK, linkStatus = LinkStatus.DEAD, deadStrikes = 2,
+                    createdAt = now - 9 * day,
+                ),
+                LinkEntity(
+                    url = "https://sample.tistory.com/123", title = "", platform = Platform.TISTORY.name,
+                    fetchStatus = FetchStatus.PENDING, createdAt = now - 60_000,
+                ),
+            )
+            val ids = links.map { dao.insertLink(it) }
+            val travel = dao.insertCollection(CollectionEntity(name = "여행 계획", description = "8월 제주"))
+            val recipe = dao.insertCollection(CollectionEntity(name = "레시피"))
+            val study = dao.insertCollection(CollectionEntity(name = "공부 자료"))
+            dao.insertRefs(listOf(
+                LinkCollectionRef(ids[0], travel), LinkCollectionRef(ids[1], travel),
+                LinkCollectionRef(ids[2], recipe), LinkCollectionRef(ids[3], study),
+                LinkCollectionRef(ids[5], travel), LinkCollectionRef(ids[4], study),
+            ))
+        }
+    }
+
+    private fun ComposeTestRule.waitText(text: String) {
+        waitUntil(10_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(300); waitForIdle()
+    }
+
+    private var current: ActivityScenario<*>? = null
+
+    private fun shot(name: String) {
+        repeat(3) { compose.waitForIdle(); Thread.sleep(500) }
+        current!!.onActivity { activity ->
+            val view = activity.window.decorView
+            val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            canvas.drawColor(if (activity is ShareActivity) 0xFF2A2A30.toInt() else 0xFF111114.toInt())
+            view.draw(canvas)
+            File(outDir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    @Test fun mainScreens() {
+        ActivityScenario.launch(MainActivity::class.java).also { current = it }.use {
+            compose.waitText("제주도 3박4일")
+            shot("1_home")
+
+            compose.onNodeWithContentDescription("검색").performClick()
+            compose.onNode(hasSetTextAction()).performTextInput("캠핑")
+            compose.waitText("검색 결과")
+            shot("2_search")
+        }
+    }
+
+    @Test fun collectionsAndSettings() {
+        ActivityScenario.launch(MainActivity::class.java).also { current = it }.use {
+            compose.waitText("제주도 3박4일")
+            compose.onNodeWithText("모음").performClick()
+            compose.waitText("여행 계획")
+            shot("3_collections")
+            compose.onNodeWithContentDescription("설정").performClick()
+            compose.waitText("글자 크기")
+            shot("6_settings")
+        }
+    }
+
+    @Test fun detail() {
+        val id = runBlocking { ctx.repo.dao.getByUrl("https://www.youtube.com/watch?v=abc123XYZ_1")!!.id }
+        val intent = Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_LINK_ID, id)
+        ActivityScenario.launch<MainActivity>(intent).also { current = it }.use {
+            compose.waitText("AI 3줄 요약")
+            shot("4_detail")
+        }
+    }
+
+    @Test fun shareSheet() {
+        val intent = Intent(ctx, ShareActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, "봄 제주 여행 코스 추천 https://blog.naver.com/sample/223000000099")
+        ActivityScenario.launch<ShareActivity>(intent).also { current = it }.use {
+            compose.waitText("그 뭐지에 저장했어요"); compose.waitText("봄 제주 여행 코스")
+            shot("5_share")
+        }
+    }
+
+    @Test fun largeFontLight() {
+        ctx.repo.setFontScale(1.3f)
+        ctx.repo.setThemeMode(1)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).also { current = it }.use {
+                compose.waitText("제주도 3박4일")
+                shot("8_home_large_light")
+            }
+        } finally {
+            ctx.repo.setFontScale(1.0f); ctx.repo.setThemeMode(0)
+        }
+    }
+
+    @Test @Config(qualifiers = "w884dp-h832dp-xhdpi")
+    fun foldUnfolded() {
+        ActivityScenario.launch(MainActivity::class.java).also { current = it }.use {
+            compose.waitText("제주도 3박4일")
+            shot("7_fold_unfolded")
+        }
+    }
+}

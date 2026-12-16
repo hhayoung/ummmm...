@@ -1,0 +1,490 @@
+package app.linkbox.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.linkbox.data.LinkEntity
+import app.linkbox.data.Platform
+import app.linkbox.data.SortOrder
+import app.linkbox.fetch.UrlUtils
+import app.linkbox.ui.theme.Pretendard
+import kotlinx.coroutines.launch
+
+/**
+ * The masonry gallery of links. Used for home (with the wordmark) and for one collection
+ * (with [onBack] and the collection name as [title]).
+ */
+@Composable
+fun LinksScreen(
+    vm: LinksViewModel,
+    title: String,
+    onOpenLink: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null,
+    subtitle: String? = null,
+    menu: @Composable RowScope.() -> Unit = {},
+    showAddButton: Boolean = false,
+    bottomPadding: Int = 120,
+    searchOpen: Boolean,
+    onSearchOpenChange: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    val links by vm.links.collectAsStateWithLifecycle()
+    val query by vm.query.collectAsStateWithLifecycle()
+    val selection by vm.selection.collectAsStateWithLifecycle()
+    val platformCounts by vm.platformCounts.collectAsStateWithLifecycle()
+    val collections by vm.collections.collectAsStateWithLifecycle()
+    val tags by vm.tags.collectAsStateWithLifecycle()
+    val deadCount by vm.deadCount.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val gridState = rememberLazyStaggeredGridState()
+    val focusManager = LocalFocusManager.current
+    val searchFocus = remember { FocusRequester() }
+
+    var showAdd by rememberSaveable { mutableStateOf(false) }
+    var showPicker by rememberSaveable { mutableStateOf(false) }
+    var showShare by rememberSaveable { mutableStateOf(false) }
+    var showDelete by rememberSaveable { mutableStateOf(false) }
+    var showTagInput by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) runCatching { searchFocus.requestFocus() }
+    }
+    val selecting = selection.isNotEmpty()
+    BackHandler(enabled = selecting) { vm.clearSelection() }
+    BackHandler(enabled = !selecting && (searchOpen || query.text.isNotEmpty())) {
+        vm.setText(""); focusManager.clearFocus(); onSearchOpenChange(false)
+    }
+
+    Scaffold(
+        modifier = modifier,
+        contentWindowInsets = WindowInsets(0),
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
+        floatingActionButton = {
+            if (showAddButton && !selecting) RoundIconButton(
+                Icons.Rounded.Add, "링크 추가", { showAdd = true }, active = true, size = 56.dp,
+            )
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().statusBarsPadding()) {
+            // ---------------------------------------------------------- header
+            when {
+                selecting -> SelectionBar(
+                    count = selection.size,
+                    onClose = vm::clearSelection,
+                    onCollect = { showPicker = true },
+                    onShare = { showShare = true },
+                    onDelete = { showDelete = true },
+                ) { close ->
+                    DropdownMenuItem(text = { Text("전체 선택") }, onClick = { close(); vm.selectAll() })
+                    DropdownMenuItem(text = { Text("태그 추가") }, onClick = { close(); showTagInput = true })
+                    DropdownMenuItem(text = { Text("즐겨찾기 추가") }, onClick = { close(); vm.favoriteSelected(true) })
+                    DropdownMenuItem(text = { Text("즐겨찾기 해제") }, onClick = { close(); vm.favoriteSelected(false) })
+                    DropdownMenuItem(text = { Text("다시 분석") }, onClick = { close(); vm.refetchSelected() })
+                    if (vm.collectionId != null) DropdownMenuItem(
+                        text = { Text("이 모음에서 빼기") },
+                        onClick = { close(); vm.removeSelectedFromCollection() },
+                    )
+                }
+                searchOpen -> SearchBar(
+                    text = query.text,
+                    onText = vm::setText,
+                    focus = searchFocus,
+                    onClose = { vm.setText(""); focusManager.clearFocus(); onSearchOpenChange(false) },
+                    onDone = { focusManager.clearFocus() },
+                )
+                else -> Row(
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onBack != null) {
+                        RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "뒤로", onBack)
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        if (onBack == null) Wordmark() else ScreenTitle(title)
+                        if (subtitle != null) Text(
+                            subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    RoundIconButton(Icons.Rounded.Search, "검색", { onSearchOpenChange(true) })
+                    Spacer(Modifier.width(8.dp))
+                    SortButton(query.sort, vm::setSort)
+                    if (onOpenSettings != null) {
+                        Spacer(Modifier.width(8.dp))
+                        RoundIconButton(Icons.Rounded.Settings, "설정", onOpenSettings)
+                    }
+                    menu()
+                }
+            }
+
+            // ---------------------------------------------------------- tabs
+            val noFilter = query.platform == null && !query.favoritesOnly && !query.deadOnly
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(top = 2.dp),
+            ) {
+                item {
+                    TextTab("전체", noFilter, {
+                        vm.setPlatform(null); vm.setFavoritesOnly(false); vm.setDeadOnly(false)
+                    })
+                }
+                item {
+                    TextTab("즐겨찾기", query.favoritesOnly, {
+                        vm.setPlatform(null); vm.setDeadOnly(false); vm.setFavoritesOnly(!query.favoritesOnly)
+                    })
+                }
+                items(platformCounts, key = { it.platform }) { pc ->
+                    val p = Platform.of(pc.platform)
+                    TextTab(p.shortLabel, query.platform == p, {
+                        vm.setFavoritesOnly(false); vm.setDeadOnly(false)
+                        vm.setPlatform(if (query.platform == p) null else p)
+                    }, count = pc.count)
+                }
+                if (deadCount > 0 || query.deadOnly) item {
+                    TextTab("끊긴 링크", query.deadOnly, {
+                        vm.setPlatform(null); vm.setFavoritesOnly(false); vm.setDeadOnly(!query.deadOnly)
+                    }, count = deadCount)
+                }
+            }
+
+            // ---------------------------------------------------------- # suggestions
+            if (query.text.startsWith("#") && !query.text.contains(' ')) {
+                val prefix = query.text.drop(1)
+                val matches = tags.filter { it.contains(prefix, ignoreCase = true) && it != prefix }.take(12)
+                if (matches.isNotEmpty()) LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                ) {
+                    items(matches) { t -> MintChip("#$t") { vm.searchTag(t) } }
+                }
+            }
+
+            // ---------------------------------------------------------- gallery
+            val list = links
+            when {
+                list == null -> Unit
+                list.isEmpty() -> EmptyState(
+                    if (query.text.isNotEmpty() || !noFilter) "찾는 게 없어요" else "아직 저장한 게 없어요",
+                    if (query.text.isNotEmpty()) "다른 단어로 찾아보거나 탭을 '전체'로 바꿔 보세요."
+                    else "유튜브·인스타·블로그에서 '공유' → '그 뭐지'를 누르거나\n가운데 + 버튼으로 링크를 넣어 보세요.",
+                )
+                else -> {
+                    val grouped = query.text.isEmpty() && (query.sort == SortOrder.NEWEST || query.sort == SortOrder.OLDEST)
+                    LazyVerticalStaggeredGrid(
+                        columns = StaggeredGridCells.Adaptive(160.dp),
+                        state = gridState,
+                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = bottomPadding.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalItemSpacing = 10.dp,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        if (query.text.isNotEmpty()) item(span = StaggeredGridItemSpan.FullLine) {
+                            SectionLabel("검색 결과", Modifier.padding(horizontal = 4.dp), trailing = "${list.size}개")
+                        }
+                        if (grouped) {
+                            var last: String? = null
+                            list.forEach { link ->
+                                val b = dateBucket(link.createdAt)
+                                if (b != last) {
+                                    last = b
+                                    item(key = "h-$b", span = StaggeredGridItemSpan.FullLine, contentType = "h") {
+                                        SectionLabel(b, Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp))
+                                    }
+                                }
+                                item(key = link.id, contentType = "card") { Card(link, selection, selecting, vm, onOpenLink) }
+                            }
+                        } else {
+                            items(list, key = { it.id }, contentType = { "card" }) { link ->
+                                Card(link, selection, selecting, vm, onOpenLink)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------- dialogs
+    if (showAdd) AddLinkDialog(onDismiss = { showAdd = false }) { showAdd = false; vm.addLink(it) }
+    if (showPicker) {
+        CollectionPickerDialog(
+            title = "모음에 추가",
+            collections = collections,
+            initial = emptySet(),
+            onDismiss = { showPicker = false },
+            onConfirm = { ids, newName -> showPicker = false; vm.addSelectedToCollections(ids, newName) },
+        )
+    }
+    if (showTagInput) {
+        TextInputDialog(
+            title = "태그 추가",
+            label = "쉼표나 띄어쓰기로 구분",
+            onDismiss = { showTagInput = false },
+            onConfirm = { text, _ -> showTagInput = false; vm.addTagsToSelected(text) },
+        )
+    }
+    if (showDelete) {
+        ConfirmDialog(
+            title = "삭제할까요?",
+            body = "선택한 링크 ${selection.size}개를 삭제합니다. 되돌릴 수 없어요.",
+            confirmText = "삭제",
+            onDismiss = { showDelete = false },
+            onConfirm = { showDelete = false; vm.deleteSelected() },
+        )
+    }
+    if (showShare) {
+        AlertDialog(
+            onDismissRequest = { showShare = false },
+            title = { Text("${selection.size}개 링크 공유") },
+            text = {
+                Column {
+                    Text("그 뭐지 파일은 받는 사람도 그 뭐지 앱으로 한 번에 가져올 수 있어요. 메모와 즐겨찾기는 포함되지 않아요.")
+                    Spacer(Modifier.height(12.dp))
+                    TextButton(onClick = {
+                        showShare = false
+                        val ids = selection.toList()
+                        scope.launch {
+                            val uri = vm.repo.exportLinksForShare(ids, "링크 ${ids.size}개")
+                            if (uri != null) shareFile(context, uri, "링크 ${ids.size}개")
+                            vm.clearSelection()
+                        }
+                    }) { Text("그 뭐지 파일로 공유") }
+                    TextButton(onClick = {
+                        showShare = false
+                        val chosen = links.orEmpty().filter { it.id in selection }
+                        scope.launch {
+                            shareText(context, vm.repo.textList(chosen, null))
+                            vm.clearSelection()
+                        }
+                    }) { Text("텍스트 목록으로 공유") }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showShare = false }) { Text("취소") } },
+        )
+    }
+}
+
+@Composable
+private fun Card(
+    link: LinkEntity,
+    selection: Set<Long>,
+    selecting: Boolean,
+    vm: LinksViewModel,
+    onOpenLink: (Long) -> Unit,
+) {
+    GalleryCard(
+        link = link,
+        selected = link.id in selection,
+        selecting = selecting,
+        onClick = { if (selecting) vm.toggleSelect(link.id) else onOpenLink(link.id) },
+        onLongClick = { vm.toggleSelect(link.id) },
+    )
+}
+
+@Composable
+private fun SortButton(current: SortOrder, onSort: (SortOrder) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        RoundIconButton(Icons.AutoMirrored.Rounded.Sort, "정렬", { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            SortOrder.entries.forEach { s ->
+                DropdownMenuItem(
+                    text = { Text(s.label, fontWeight = if (current == s) FontWeight.Bold else FontWeight.Normal) },
+                    leadingIcon = {
+                        if (current == s) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                        else Spacer(Modifier.size(24.dp))
+                    },
+                    onClick = { open = false; onSort(s) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchBar(
+    text: String,
+    onText: (String) -> Unit,
+    focus: FocusRequester,
+    onClose: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainerHigh)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = cs.primary)
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.weight(1f)) {
+                if (text.isEmpty()) Text(
+                    "그 뭐였지? 제목·요약·#태그·메모",
+                    fontSize = 15.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                BasicTextField(
+                    value = text,
+                    onValueChange = onText,
+                    singleLine = true,
+                    textStyle = TextStyle(fontFamily = Pretendard, fontSize = 15.sp, color = cs.onSurface),
+                    cursorBrush = SolidColor(cs.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onDone() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+            }
+            if (text.isNotEmpty()) Icon(
+                Icons.Rounded.Close, "지우기",
+                Modifier.size(20.dp).clip(CircleShape).clickable { onText("") },
+                tint = cs.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        TextButton(onClick = onClose) { Text("닫기", color = cs.onSurface, fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+@Composable
+private fun SelectionBar(
+    count: Int,
+    onClose: () -> Unit,
+    onCollect: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+    more: @Composable (close: () -> Unit) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        RoundIconButton(Icons.Rounded.Close, "선택 해제", onClose)
+        Text(
+            "${count}개 선택", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).padding(start = 4.dp),
+        )
+        RoundIconButton(Icons.AutoMirrored.Rounded.PlaylistAdd, "모음에 추가", onCollect)
+        RoundIconButton(Icons.Rounded.Share, "공유", onShare)
+        RoundIconButton(Icons.Rounded.Delete, "삭제", onDelete)
+        Box {
+            RoundIconButton(Icons.Rounded.MoreVert, "더보기", { open = true })
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) { more { open = false } }
+        }
+    }
+}
+
+@Composable
+fun MintChip(text: String, selected: Boolean = false, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Text(
+        text,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = if (selected) cs.onPrimary else cs.primary,
+        modifier = Modifier.clip(RoundedCornerShape(50))
+            .background(if (selected) cs.primary else cs.primaryContainer.copy(alpha = 0.6f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    )
+}
+
+@Composable
+fun AddLinkDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    val clip = remember { clipboard.getText()?.text?.takeIf { UrlUtils.extractUrls(it).isNotEmpty() } ?: "" }
+    TextInputDialog(
+        title = "링크 추가",
+        initial = clip,
+        label = "링크 붙여넣기 (여러 개 가능)",
+        singleLine = false,
+        confirmText = "저장",
+        onDismiss = onDismiss,
+        onConfirm = { text, _ -> onConfirm(text) },
+    )
+}
