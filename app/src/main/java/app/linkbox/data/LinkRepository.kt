@@ -126,7 +126,8 @@ class LinkRepository(
 
     suspend fun addUrl(rawUrl: String, hintTitle: String? = null): AddResult {
         val url = UrlUtils.normalize(rawUrl)
-        dao.getByUrl(url)?.let { return AddResult(it.id, true) }
+        // Saved a moment ago (the same share delivered twice) still counts as new.
+        dao.getByUrl(url)?.let { return AddResult(it.id, existed = System.currentTimeMillis() - it.createdAt > 15_000) }
         val now = System.currentTimeMillis()
         val id = dao.insertLink(
             LinkEntity(

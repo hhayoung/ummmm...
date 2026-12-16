@@ -96,6 +96,12 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
     val state = _state.asStateFlow()
     private var started = false
 
+    /** A new share arrived while this sheet was still open (or left in the background). */
+    fun reset() {
+        started = false
+        _state.value = ShareState.Loading
+    }
+
     fun startText(text: String, subject: String?) {
         if (started) return
         started = true
@@ -195,6 +201,9 @@ class ShareActivity : ComponentActivity() {
     }
 
     private val vm: ShareViewModel by viewModels()
+    /** Tags/memo typed in the sheet, saved on close or when the sheet is replaced or left. */
+    private val saver = SaveHolder()
+    private var generation by androidx.compose.runtime.mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -202,8 +211,9 @@ class ShareActivity : ComponentActivity() {
         handle(intent)
         setContent {
             LinkBoxTheme {
-                ShareSheet(
+                androidx.compose.runtime.key(generation) { ShareSheet(
                     vm = vm,
+                    saver = saver,
                     onClose = { toastSaved(); finish() },
                     onOpenInApp = { id ->
                         startActivity(
@@ -213,9 +223,28 @@ class ShareActivity : ComponentActivity() {
                         )
                         finish()
                     },
-                )
+                ) }
             }
         }
+    }
+
+    /**
+     * singleTask: sharing again while an earlier sheet is still around (e.g. left with the home
+     * gesture) comes here. Before, Android brought the old sheet back and the new link was not saved.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        saver.fn?.invoke(); saver.fn = null
+        setIntent(intent)
+        vm.reset()
+        generation++
+        handle(intent)
+    }
+
+    /** Leaving without closing (home gesture, another app): keep what was typed. */
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) saver.fn?.invoke()
     }
 
     /** A short note at the bottom of whatever is behind, once the sheet closes. */
@@ -285,10 +314,9 @@ class ShareActivity : ComponentActivity() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ShareSheet(vm: ShareViewModel, onClose: () -> Unit, onOpenInApp: (Long) -> Unit) {
+private fun ShareSheet(vm: ShareViewModel, saver: SaveHolder, onClose: () -> Unit, onOpenInApp: (Long) -> Unit) {
     val state by vm.state.collectAsState()
     // Pending details to persist when the sheet closes (plain holder, not state, to avoid recomposition loops).
-    val saver = remember { SaveHolder() }
     val close = { saver.fn?.invoke(); saver.fn = null; onClose() }
 
     Box(
@@ -438,6 +466,13 @@ private fun SavedContent(
             else -> "어디있더라에 저장했어요"
         },
     )
+    if (single && existed) link?.let { l ->
+        Text(
+            java.text.SimpleDateFormat("yyyy년 M월 d일 a h:mm", java.util.Locale.KOREA).format(java.util.Date(l.createdAt)) + "에 저장한 링크예요",
+            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 32.dp, top = 2.dp),
+        )
+    }
     Spacer(Modifier.height(12.dp))
 
     if (single) {
