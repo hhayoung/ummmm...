@@ -42,6 +42,7 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/json" />
+                <data android:mimeType="text/html" />
             </intent-filter>
             <intent-filter android:label="@string/import_label">
                 <action android:name="android.intent.action.VIEW" />
@@ -49,6 +50,7 @@
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:mimeType="application/json" />
+                <data android:mimeType="text/html" />
             </intent-filter>
         </activity>
 

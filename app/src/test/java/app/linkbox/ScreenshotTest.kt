@@ -211,6 +211,39 @@ class ScreenshotTest {
         }
     }
 
+    @Test fun htmlShareRoundTrip() = runBlocking {
+        val repo = ctx.repo
+        val travel = repo.dao.allCollections().first { it.name == "여행 계획" }
+        val uri = repo.exportCollectionForShare(travel.id)!!
+        val html = ctx.contentResolver.openInputStream(uri)!!.use { String(it.readBytes()) }
+        File(outDir, "share.html").writeText(html)
+        org.junit.Assert.assertTrue(html.startsWith("<!DOCTYPE html>"))
+        org.junit.Assert.assertTrue(html.contains("data:image/jpeg;base64,"))
+        org.junit.Assert.assertFalse("embedded JSON must not contain a raw '<'",
+            app.linkbox.data.HtmlExport.extractJson(html)!!.contains('<'))
+        val preview = repo.parseImport(html)!!
+        org.junit.Assert.assertFalse(preview.isPlainText)
+        org.junit.Assert.assertEquals(3, preview.file.links.size)
+        org.junit.Assert.assertEquals(listOf("여행 계획"), preview.file.collections.map { it.name })
+        org.junit.Assert.assertTrue(preview.file.links.all { it.collections == listOf("여행 계획") })
+        org.junit.Assert.assertEquals(3, preview.existingLinks)
+
+        // A title with markup must come out escaped in the page and intact after import.
+        val evil = "<script>alert(1)</script> & \"따옴표\""
+        val id = repo.dao.getByUrl("https://www.youtube.com/watch?v=abc123XYZ_1")!!.id
+        repo.setTitle(id, evil)
+        val html2 = ctx.contentResolver.openInputStream(repo.exportLinksForShare(listOf(id), "테스트")!!)!!
+            .use { String(it.readBytes()) }
+        org.junit.Assert.assertFalse(html2.contains("<script>alert(1)"))
+        org.junit.Assert.assertEquals(evil, repo.parseImport(html2)!!.file.links.single().title)
+
+        // Any other web page: its links are offered instead.
+        val other = "<!doctype html><html><body><a href=\"https://example.com/a\">a</a><a href=\"/rel\">r</a></body></html>"
+        val p = repo.parseImport(other)!!
+        org.junit.Assert.assertTrue(p.isPlainText)
+        org.junit.Assert.assertEquals(listOf("https://example.com/a"), p.file.links.map { it.url })
+    }
+
     @Test fun largeFontLight() {
         ctx.repo.setFontScale(1.3f)
         ctx.repo.setThemeMode(1)

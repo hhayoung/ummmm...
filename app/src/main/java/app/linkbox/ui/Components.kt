@@ -21,6 +21,8 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.Notes
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tag
@@ -121,13 +123,20 @@ fun shareText(context: Context, text: String, title: String = "링크 공유") {
     context.startActivity(Intent.createChooser(send, title))
 }
 
-fun shareFile(context: Context, uri: Uri, title: String) {
-    val send = Intent(Intent.ACTION_SEND)
-        .setType("application/json")
-        .putExtra(Intent.EXTRA_STREAM, uri)
-        .putExtra(Intent.EXTRA_SUBJECT, title)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    send.clipData = ClipData.newRawUri(title, uri)
+fun shareFile(context: Context, uri: Uri, title: String, mime: String = "text/html") =
+    shareFiles(context, listOf(uri), title, mime)
+
+/** Shares one or more cached files; with several it uses SEND_MULTIPLE. */
+fun shareFiles(context: Context, uris: List<Uri>, title: String, mime: String = "text/html") {
+    if (uris.isEmpty()) return
+    val send = if (uris.size == 1) {
+        Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uris[0])
+    } else {
+        Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*")
+            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+    }
+    send.putExtra(Intent.EXTRA_SUBJECT, title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    send.clipData = ClipData.newRawUri(title, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
     context.startActivity(Intent.createChooser(send, title))
 }
 
@@ -617,4 +626,47 @@ fun ImportConfirmDialog(
         if (preview.existingLinks > 0) append("\n\n이미 있는 링크는 태그와 모음만 합쳐집니다.")
     }
     ConfirmDialog("링크 가져오기", body, confirmText = "가져오기", onDismiss = onDismiss, onConfirm = onConfirm)
+}
+
+/** How to send links: a web page (works without the app), the page plus the app installer, or plain text. */
+@Composable
+fun ShareChoiceDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    onPage: () -> Unit,
+    onPageWithApp: () -> Unit,
+    onText: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    @Composable
+    fun Choice(icon: ImageVector, head: String, sub: String, onClick: () -> Unit) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh)
+                .clickable(onClick = onClick).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(38.dp).clip(CircleShape).background(cs.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) { Icon(icon, null, Modifier.size(20.dp), tint = cs.primary) }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(head, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                Text(sub, fontSize = 12.5.sp, lineHeight = 17.sp, color = cs.onSurfaceVariant)
+            }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice(Icons.Rounded.Public, "웹페이지로 공유", "앱이 없어도 브라우저에서 카드로 보여요. 그 뭐지로 열면 한 번에 저장돼요.", onPage)
+                Choice(Icons.Rounded.InstallMobile, "웹페이지 + 앱 설치 파일", "앱이 없는 친구용. 설치 파일(zip)을 함께 보내요. 약 9MB", onPageWithApp)
+                Choice(Icons.Rounded.Notes, "텍스트로 공유", "제목과 주소만 메시지로 보내요.", onText)
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
+    )
 }

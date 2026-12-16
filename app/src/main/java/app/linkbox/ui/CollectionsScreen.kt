@@ -187,6 +187,7 @@ fun CollectionLinksScreen(
     var showEdit by rememberSaveable { mutableStateOf(false) }
     var showDelete by rememberSaveable { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var showShare by rememberSaveable { mutableStateOf(false) }
     val cid = vm.collectionId ?: return
 
     val desc = collection?.description.orEmpty()
@@ -207,23 +208,9 @@ fun CollectionLinksScreen(
                 RoundIconButton(Icons.Rounded.MoreVert, "더보기", { menu = true })
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
-                        text = { Text("모음 공유 (그 뭐지 파일)") },
+                        text = { Text("모음 공유") },
                         leadingIcon = { Icon(Icons.Rounded.Share, null) },
-                        onClick = {
-                            menu = false
-                            scope.launch {
-                                val uri = vm.repo.exportCollectionForShare(cid)
-                                if (uri != null) shareFile(context, uri, collection?.name ?: "모음")
-                            }
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("텍스트 목록으로 공유") },
-                        leadingIcon = { Icon(Icons.Rounded.Share, null) },
-                        onClick = {
-                            menu = false
-                            scope.launch { shareText(context, vm.repo.textListForCollection(cid)) }
-                        },
+                        onClick = { menu = false; showShare = true },
                     )
                     DropdownMenuItem(
                         text = { Text("이름·설명 수정") },
@@ -240,6 +227,27 @@ fun CollectionLinksScreen(
         },
     )
 
+    if (showShare) {
+        val name = collection?.name ?: "모음"
+        fun sharePage(withApp: Boolean) {
+            showShare = false
+            scope.launch {
+                val page = vm.repo.exportCollectionForShare(cid)
+                val app = if (withApp) vm.repo.exportAppZip() else null
+                shareFiles(context, listOfNotNull(page, app), name)
+            }
+        }
+        ShareChoiceDialog(
+            title = "'$name' 공유",
+            onDismiss = { showShare = false },
+            onPage = { sharePage(false) },
+            onPageWithApp = { sharePage(true) },
+            onText = {
+                showShare = false
+                scope.launch { shareText(context, vm.repo.textListForCollection(cid)) }
+            },
+        )
+    }
     if (showEdit) {
         val c = collection
         if (c != null) TextInputDialog(

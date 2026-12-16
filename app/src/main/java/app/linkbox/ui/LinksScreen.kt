@@ -42,7 +42,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -313,34 +312,27 @@ fun LinksScreen(
         )
     }
     if (showShare) {
-        AlertDialog(
-            onDismissRequest = { showShare = false },
-            title = { Text("${selection.size}개 링크 공유") },
-            text = {
-                Column {
-                    Text("그 뭐지 파일은 받는 사람도 그 뭐지 앱으로 한 번에 가져올 수 있어요. 메모와 즐겨찾기는 포함되지 않아요.")
-                    Spacer(Modifier.height(12.dp))
-                    TextButton(onClick = {
-                        showShare = false
-                        val ids = selection.toList()
-                        scope.launch {
-                            val uri = vm.repo.exportLinksForShare(ids, "링크 ${ids.size}개")
-                            if (uri != null) shareFile(context, uri, "링크 ${ids.size}개")
-                            vm.clearSelection()
-                        }
-                    }) { Text("그 뭐지 파일로 공유") }
-                    TextButton(onClick = {
-                        showShare = false
-                        val chosen = links.orEmpty().filter { it.id in selection }
-                        scope.launch {
-                            shareText(context, vm.repo.textList(chosen, null))
-                            vm.clearSelection()
-                        }
-                    }) { Text("텍스트 목록으로 공유") }
-                }
+        val ids = selection.toList()
+        val name = "링크 ${ids.size}개"
+        fun sharePage(withApp: Boolean) {
+            showShare = false
+            scope.launch {
+                val page = vm.repo.exportLinksForShare(ids, name)
+                val app = if (withApp) vm.repo.exportAppZip() else null
+                shareFiles(context, listOfNotNull(page, app), name)
+                vm.clearSelection()
+            }
+        }
+        ShareChoiceDialog(
+            title = "${ids.size}개 링크 공유",
+            onDismiss = { showShare = false },
+            onPage = { sharePage(false) },
+            onPageWithApp = { sharePage(true) },
+            onText = {
+                showShare = false
+                val chosen = links.orEmpty().filter { it.id in selection }
+                scope.launch { shareText(context, vm.repo.textList(chosen, null)); vm.clearSelection() }
             },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { showShare = false }) { Text("취소") } },
         )
     }
 }

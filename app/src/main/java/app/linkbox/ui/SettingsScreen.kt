@@ -169,8 +169,19 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
                 )
                 ListItem(
                     headlineContent = { Text("파일에서 가져오기") },
-                    supportingContent = { Text("그 뭐지 파일, 백업 파일 또는 링크가 적힌 텍스트 파일") },
+                    supportingContent = { Text("공유받은 웹페이지(.html), 백업 파일 또는 링크가 적힌 텍스트 파일") },
                     modifier = Modifier.clickable { importLauncher.launch(arrayOf("*/*")) },
+                )
+                ListItem(
+                    headlineContent = { Text("그 뭐지 설치 파일 보내기") },
+                    supportingContent = { Text("앱이 없는 친구에게 설치 파일을 zip으로 보내요. 메신저에서도 보낼 수 있어요.") },
+                    modifier = Modifier.clickable {
+                        scope.launch {
+                            val zip = vm.repo.exportAppZip()
+                            if (zip != null) shareFile(context, zip, "그 뭐지 설치 파일", "application/zip")
+                            else vm.message("설치 파일을 만들지 못했어요")
+                        }
+                    },
                 )
 
                 Header("사용법")

@@ -447,7 +447,7 @@ class LinkRepository(
         )
     }
 
-    /** Writes a share file for a collection into the cache and returns a content:// Uri. */
+    /** Writes a share page for a collection into the cache and returns a content:// Uri. */
     suspend fun exportCollectionForShare(collectionId: Long): Uri? {
         val c = dao.getCollection(collectionId) ?: return null
         val links = dao.linksInCollection(collectionId)
@@ -459,22 +459,75 @@ class LinkRepository(
                 links = f.links.map { it.copy(collections = listOf(c.name)) },
             )
         }
-        return writeShareFile(c.name, file)
+        return writeShareFile(c.name, file, links)
     }
 
     suspend fun exportLinksForShare(ids: List<Long>, name: String): Uri? {
         val links = dao.getLinks(ids).sortedByDescending { it.createdAt }
         val file = toExport(links, personal = false).copy(title = name)
-        return writeShareFile(name, file)
+        return writeShareFile(name, file, links)
     }
 
-    private suspend fun writeShareFile(name: String, file: LinkBoxFile): Uri = withContext(Dispatchers.IO) {
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000) it.delete() }
-        val safe = name.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").take(60).ifBlank { "links" }
-        val out = File(dir, safe + LinkBoxFile.EXTENSION)
-        out.writeText(json.encodeToString(file))
-        FileProvider.getUriForFile(context, context.packageName + ".fileprovider", out)
+    private fun exportDir() = File(context.cacheDir, "exports").apply {
+        mkdirs()
+        listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000) it.delete() }
+    }
+
+    private fun uriFor(f: File): Uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", f)
+
+    /** One web page that opens in any browser and that the app can import again. */
+    private suspend fun writeShareFile(name: String, file: LinkBoxFile, links: List<LinkEntity>): Uri =
+        withContext(Dispatchers.IO) {
+            val safe = name.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").take(60).ifBlank { "links" }
+            val images = links.mapIndexed { i, l ->
+                (if (i < 200) l.thumbPath?.let { inlineThumb(it) } else null)
+                    ?: l.imageUrl?.takeIf { it.startsWith("https://") }
+            }
+            val html = HtmlExport.build(file, json.encodeToString(file), images)
+            val out = File(exportDir(), safe + HtmlExport.EXTENSION)
+            out.writeText(html)
+            uriFor(out)
+        }
+
+    /** Small JPEG as a data: URI so the page shows thumbnails offline. */
+    private fun inlineThumb(path: String): String? = runCatching {
+        val f = File(path).takeIf { it.exists() } ?: return null
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(f.path, bounds)
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= 360) sample *= 2
+        val src = android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: return null
+        val bmp = if (src.width > 360) {
+            android.graphics.Bitmap.createScaledBitmap(src, 360, (src.height * 360f / src.width).toInt().coerceAtLeast(1), true)
+        } else src
+        val bytes = java.io.ByteArrayOutputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, it); it.toByteArray() }
+        "data:image/jpeg;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+    }.getOrNull()
+
+    /**
+     * This app's own APK wrapped in a zip (messengers often refuse .apk files), plus install steps.
+     * Lets a friend without the app install it from what they were sent.
+     */
+    suspend fun exportAppZip(): Uri? = withContext(Dispatchers.IO) {
+        runCatching {
+            val apk = File(context.applicationInfo.sourceDir)
+            val version = runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            }.getOrNull() ?: ""
+            val out = File(exportDir(), "그뭐지-설치파일-$version.zip")
+            if (!out.exists() || out.lastModified() < apk.lastModified()) {
+                java.util.zip.ZipOutputStream(out.outputStream().buffered()).use { zip ->
+                    zip.putNextEntry(java.util.zip.ZipEntry("그뭐지-$version.apk"))
+                    apk.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                    zip.putNextEntry(java.util.zip.ZipEntry("설치방법.txt"))
+                    zip.write(INSTALL_GUIDE.toByteArray())
+                    zip.closeEntry()
+                }
+            }
+            uriFor(out)
+        }.getOrNull()
     }
 
     suspend fun exportBackup(out: OutputStream) {
@@ -510,7 +563,12 @@ class LinkRepository(
     }
 
     suspend fun parseImport(text: String): ImportPreview? {
-        val trimmed = text.trimStart('﻿', ' ', '\n', '\r', '\t')
+        val trimmed0 = text.trimStart('﻿', ' ', '\n', '\r', '\t')
+        // A shared web page carries the JSON inside; any other HTML gives its links.
+        val trimmed = if (HtmlExport.looksLikeHtml(trimmed0)) {
+            HtmlExport.extractJson(trimmed0) ?: org.jsoup.Jsoup.parse(trimmed0).select("a[href^=http]")
+                .map { it.attr("href") }.distinct().joinToString("\n")
+        } else trimmed0
         val parsed = if (trimmed.startsWith("{")) {
             runCatching { json.decodeFromString<LinkBoxFile>(trimmed) }.getOrNull()
                 ?.takeIf { it.links.isNotEmpty() || it.format == LinkBoxFile.FORMAT }
@@ -599,3 +657,15 @@ private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
     }
     return out.toByteArray()
 }
+
+private const val INSTALL_GUIDE = """그 뭐지 설치 방법 (안드로이드)
+
+1. 이 zip 파일을 풀어요. (파일 앱에서 zip을 누르고 '압축 풀기')
+2. 안에 있는 그뭐지-버전.apk 파일을 눌러요.
+3. "출처를 알 수 없는 앱" 안내가 나오면 설정에서 허용하고 다시 설치를 눌러요.
+4. 설치가 끝나면 함께 받은 웹페이지(.html) 파일을 누르고 '그 뭐지'로 열면
+   링크가 한 번에 저장돼요.
+
+그 뭐지: 유튜브·인스타·블로그 등에서 '공유' → '그 뭐지'로 링크를 모아 두고
+제목·요약·태그로 다시 찾는 앱이에요.
+"""
