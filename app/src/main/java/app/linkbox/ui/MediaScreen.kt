@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -99,6 +100,8 @@ fun MediaScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
 
     val selecting = selection.isNotEmpty()
+    val gridState = rememberLazyStaggeredGridState()
+    val tileBounds = remember { TileBounds() }
     BackHandler(enabled = selecting) { vm.clearSelection() }
     BackHandler(enabled = !selecting && (searchOpen || query.text.isNotEmpty())) {
         vm.setText(""); focusManager.clearFocus(); onSearchOpenChange(false)
@@ -207,7 +210,13 @@ fun MediaScreen(
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = bottomPadding.dp),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalItemSpacing = 5.dp,
-                    modifier = Modifier.fillMaxSize(),
+                    state = gridState,
+                    modifier = Modifier.fillMaxSize().dragToSelect(
+                        gridState, tileBounds,
+                        order = { list.map { it.id } },
+                        selection = { vm.selection.value },
+                        onSelection = vm::setSelection,
+                    ),
                 ) {
                     item(span = StaggeredGridItemSpan.FullLine, key = "banner") {
                         MediaAccessBanner(access, onChanged = { vm.refresh() }, Modifier.padding(bottom = 6.dp))
@@ -221,7 +230,7 @@ fun MediaScreen(
                         items(list, key = { it.id }, contentType = { "m" }) { m ->
                             MediaTile(m, m.id in selection, selecting,
                                 onClick = { if (selecting) vm.toggleSelect(m.id) else open(m.id) },
-                                onLongClick = { vm.toggleSelect(m.id) })
+                                onLongClick = { vm.toggleSelect(m.id) }, modifier = Modifier.trackTile(tileBounds, m.id))
                         }
                     } else {
                         var last: String? = null
@@ -236,7 +245,7 @@ fun MediaScreen(
                             item(key = m.id, contentType = "m") {
                                 MediaTile(m, m.id in selection, selecting,
                                     onClick = { if (selecting) vm.toggleSelect(m.id) else open(m.id) },
-                                    onLongClick = { vm.toggleSelect(m.id) })
+                                    onLongClick = { vm.toggleSelect(m.id) }, modifier = Modifier.trackTile(tileBounds, m.id))
                             }
                         }
                     }

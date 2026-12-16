@@ -320,6 +320,7 @@ class MediaViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
     }
 
     fun toggleSelect(id: Long) = _selection.update { if (id in it) it - id else it + id }
+    fun setSelection(ids: Set<Long>) { _selection.value = ids }
     fun clearSelection() { _selection.value = emptySet() }
     fun selectAll() { _selection.value = items.value?.map { it.id }?.toSet() ?: emptySet() }
     private fun selected() = _selection.value.toList()

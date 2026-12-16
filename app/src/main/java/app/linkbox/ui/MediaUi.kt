@@ -1,5 +1,7 @@
 package app.linkbox.ui
 
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -183,7 +185,9 @@ fun MediaTile(
     Box(
         modifier.fillMaxWidth().aspectRatio(m.ratio).clip(shape).background(cs.surfaceContainerHigh)
             .then(if (selected) Modifier.border(3.dp, cs.primary, shape) else Modifier)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            // Touch long-press is handled by the grid (dragToSelect); TalkBack still gets it here.
+            .combinedClickable(onClick = onClick)
+            .semantics { onLongClick("선택") { onLongClick(); true } },
     ) {
         AsyncImage(
             model = m.thumbModel(), contentDescription = m.aiDescription.lineSequence().firstOrNull() ?: m.displayName,

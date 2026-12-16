@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -324,6 +325,36 @@ class ScreenshotTest {
             compose.waitText("#우리집") // shown on the pill itself
             compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("협재 해변의 에메랄드빛 바다와 하얀 모래사장").fetchSemanticsNodes().isEmpty() }
             shot("13_album_filters")
+        }
+    }
+
+    @Test fun dragToSelectPhotos() {
+        val sea = "협재 해변의 에메랄드빛 바다와 하얀 모래사장"
+        val cafe = "브런치 카페의 팬케이크와 라떼"
+        val tent = "노을 지는 바닷가에서 찍은 캠핑 텐트"
+        ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
+            compose.waitText("제주도 3박4일")
+            compose.onNodeWithTag("nav_앨범").performClick()
+            compose.waitText("동영상 1개")
+            compose.waitUntil(10000) { compose.onAllNodesWithContentDescription(cafe).fetchSemanticsNodes().isNotEmpty() }
+            fun centerOf(desc: String) = compose.onNodeWithContentDescription(desc).fetchSemanticsNode().boundsInRoot.center
+            fun drag(from: String, to: String) {
+                val a = centerOf(from); val b = centerOf(to)
+                compose.onNodeWithContentDescription(from).performTouchInput {
+                    down(center)
+                    advanceEventTime(1200)
+                    repeat(10) { i -> moveTo(center + (b - a) * ((i + 1) / 10f)); advanceEventTime(30) }
+                    up()
+                }
+                compose.waitForIdle()
+            }
+            // 바다 → 카페: 바다, 텐트, 카페 (all in between)
+            drag(sea, cafe)
+            compose.waitText("3개 선택")
+            shot("14_drag_select")
+            // Starting on a selected one unselects: 카페 → 텐트 leaves 바다
+            drag(cafe, tent)
+            compose.waitText("1개 선택")
         }
     }
 
