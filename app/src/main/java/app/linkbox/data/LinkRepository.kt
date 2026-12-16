@@ -521,6 +521,10 @@ class LinkRepository(
         "data:image/jpeg;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
     }.getOrNull()
 
+    private fun appVersion(): String = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    }.getOrNull() ?: ""
+
     /**
      * This app's own APK wrapped in a zip (messengers often refuse .apk files), plus install steps.
      * Lets a friend without the app install it from what they were sent.
@@ -528,9 +532,7 @@ class LinkRepository(
     suspend fun exportAppZip(): Uri? = withContext(Dispatchers.IO) {
         runCatching {
             val apk = File(context.applicationInfo.sourceDir)
-            val version = runCatching {
-                context.packageManager.getPackageInfo(context.packageName, 0).versionName
-            }.getOrNull() ?: ""
+            val version = appVersion()
             val out = File(exportDir(), "어디있더라-설치파일-$version.zip")
             if (!out.exists() || out.lastModified() < apk.lastModified()) {
                 java.util.zip.ZipOutputStream(out.outputStream().buffered()).use { zip ->
@@ -542,6 +544,16 @@ class LinkRepository(
                     zip.closeEntry()
                 }
             }
+            uriFor(out)
+        }.getOrNull()
+    }
+
+    /** The APK itself, for Quick Share / Bluetooth, which pass .apk files through. */
+    suspend fun exportAppApk(): Uri? = withContext(Dispatchers.IO) {
+        runCatching {
+            val apk = File(context.applicationInfo.sourceDir)
+            val out = File(exportDir(), "어디있더라-${appVersion()}.apk")
+            if (!out.exists() || out.lastModified() < apk.lastModified()) apk.copyTo(out, overwrite = true)
             uriFor(out)
         }.getOrNull()
     }
@@ -688,12 +700,16 @@ private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
 
 private const val INSTALL_GUIDE = """어디있더라 설치 방법 (안드로이드)
 
-1. 이 zip 파일을 풀어요. (파일 앱에서 zip을 누르고 '압축 풀기')
+1. 이 zip 파일을 풀어요. (내 파일 앱에서 zip을 누르고 '압축 풀기')
 2. 안에 있는 어디있더라-버전.apk 파일을 눌러요.
-3. "출처를 알 수 없는 앱" 안내가 나오면 설정에서 허용하고 다시 설치를 눌러요.
-4. 설치가 끝나면 함께 받은 웹페이지(.html) 파일을 누르고 '어디있더라'로 열면
+3. "출처를 알 수 없는 앱" 안내가 나오면 '설정'에서 허용하고 다시 '설치'를 눌러요.
+   Play 프로텍트 안내가 나오면 '세부정보 더보기' → '무시하고 설치'를 눌러요.
+   (스토어에 올라간 앱이 아니라서 나오는 안내예요.)
+4. 함께 받은 웹페이지(.html)가 있다면 그 파일을 '어디있더라'로 열면
    링크가 한 번에 저장돼요.
 
-어디있더라: 유튜브·인스타·블로그 등에서 '공유' → '어디있더라'로 링크를 모아 두고
-제목·요약·태그로 다시 찾는 앱이에요.
+나중에 새 버전을 받으면 같은 방법으로 설치하면 돼요. 저장한 건 그대로 남아요.
+
+어디있더라: 유튜브·인스타·블로그 링크와 갤러리 사진·동영상을 모아 두고
+"그거 어디 있더라?" 할 때 검색·모음·태그로 바로 찾는 앱이에요.
 """

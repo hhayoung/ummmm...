@@ -124,11 +124,11 @@ fun shareText(context: Context, text: String, title: String = "링크 공유") {
     context.startActivity(Intent.createChooser(send, title))
 }
 
-fun shareFile(context: Context, uri: Uri, title: String, mime: String = "text/html") =
-    shareFiles(context, listOf(uri), title, mime)
+fun shareFile(context: Context, uri: Uri, title: String, mime: String = "text/html", text: String? = null) =
+    shareFiles(context, listOf(uri), title, mime, text)
 
 /** Shares one or more cached files; with several it uses SEND_MULTIPLE. */
-fun shareFiles(context: Context, uris: List<Uri>, title: String, mime: String = "text/html") {
+fun shareFiles(context: Context, uris: List<Uri>, title: String, mime: String = "text/html", text: String? = null) {
     if (uris.isEmpty()) return
     val send = if (uris.size == 1) {
         Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uris[0])
@@ -137,6 +137,7 @@ fun shareFiles(context: Context, uris: List<Uri>, title: String, mime: String = 
             .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
     }
     send.putExtra(Intent.EXTRA_SUBJECT, title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    if (text != null) send.putExtra(Intent.EXTRA_TEXT, text)
     send.clipData = ClipData.newRawUri(title, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
     context.startActivity(Intent.createChooser(send, title))
 }

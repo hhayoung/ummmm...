@@ -237,7 +237,11 @@ class ScreenshotTest {
             shot("3_collections")
             compose.onNodeWithContentDescription("설정").performClick()
             compose.waitText("글자 크기")
+            compose.waitText("친구에게 어디있더라 보내기")
             shot("6_settings")
+            compose.onNodeWithText("친구에게 어디있더라 보내기").performClick()
+            compose.waitText("카카오톡·메신저로")
+            compose.waitText("Quick Share·블루투스로")
         }
     }
 

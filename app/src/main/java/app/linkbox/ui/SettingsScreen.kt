@@ -1,5 +1,12 @@
 package app.linkbox.ui
 
+import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -112,6 +119,8 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
                     ScreenTitle("설정")
                 }
 
+                InviteCard(vm)
+
                 Header("화면")
                 DisplaySettings(ui.fontScale, ui.themeMode, vm.repo::setFontScale, vm.repo::setThemeMode)
                 AccentSettings(ui.accent, iconFollows, onAccent = vm::setAccent, onIconFollows = vm::setIconFollows)
@@ -189,17 +198,6 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
                     headlineContent = { Text("파일에서 가져오기") },
                     supportingContent = { Text("공유받은 웹페이지(.html), 백업 파일 또는 링크가 적힌 텍스트 파일") },
                     modifier = Modifier.clickable { importLauncher.launch(arrayOf("*/*")) },
-                )
-                ListItem(
-                    headlineContent = { Text("어디있더라 설치 파일 보내기") },
-                    supportingContent = { Text("앱이 없는 친구에게 설치 파일을 zip으로 보내요. 메신저에서도 보낼 수 있어요.") },
-                    modifier = Modifier.clickable {
-                        scope.launch {
-                            val zip = vm.repo.exportAppZip()
-                            if (zip != null) shareFile(context, zip, "어디있더라 설치 파일", "application/zip")
-                            else vm.message("설치 파일을 만들지 못했어요")
-                        }
-                    },
                 )
 
                 Header("사용법")
@@ -385,3 +383,88 @@ private fun AccentSettings(
         onConfirm = { confirm = false; onIconFollows(true) },
     )
 }
+
+
+/** Invite card on top of Settings: the app is not in a store, so friends get it from us. */
+@Composable
+private fun InviteCard(vm: SettingsViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val cs = MaterialTheme.colorScheme
+    var open by rememberSaveable { mutableStateOf(false) }
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp)).background(cs.primaryContainer)
+            .clickable { open = true }.padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.InstallMobile, null, Modifier.size(30.dp), tint = cs.onPrimaryContainer)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("친구에게 어디있더라 보내기", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = cs.onPrimaryContainer)
+            Text(
+                "스토어에 없는 앱이라 설치 파일을 직접 보내 줘요",
+                fontSize = 13.sp, color = cs.onPrimaryContainer.copy(alpha = 0.8f),
+            )
+        }
+        Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(22.dp), tint = cs.onPrimaryContainer)
+    }
+
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        icon = { Icon(Icons.Rounded.InstallMobile, null) },
+        title = { Text("어떻게 보낼까요?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SendWay(
+                    Icons.Rounded.FolderZip, "카카오톡·메신저로",
+                    "zip 파일로 보내요. 메신저는 apk를 막는 경우가 많아요. 설치 방법도 함께 들어 있어요.",
+                ) {
+                    open = false
+                    scope.launch {
+                        val zip = vm.repo.exportAppZip()
+                        if (zip != null) shareFile(context, zip, "어디있더라 설치 파일", "application/zip", INVITE_TEXT_ZIP)
+                        else vm.message("설치 파일을 만들지 못했어요")
+                    }
+                }
+                SendWay(
+                    Icons.Rounded.Bluetooth, "Quick Share·블루투스로",
+                    "옆에 있는 친구에게 apk를 바로 보내요. 받은 파일을 누르면 바로 설치돼요.",
+                ) {
+                    open = false
+                    scope.launch {
+                        val apk = vm.repo.exportAppApk()
+                        if (apk != null) shareFile(context, apk, "어디있더라 설치 파일", APK_MIME, INVITE_TEXT_APK)
+                        else vm.message("설치 파일을 만들지 못했어요")
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("닫기") } },
+    )
+}
+
+@Composable
+private fun SendWay(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHigh)
+            .clickable(onClick = onClick).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(26.dp), tint = cs.primary)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(body, fontSize = 12.5.sp, color = cs.onSurfaceVariant)
+        }
+    }
+}
+
+private const val APK_MIME = "application/vnd.android.package-archive"
+private const val INVITE_TEXT_ZIP =
+    "링크랑 사진 모아 두고 '그거 어디 있더라?' 할 때 바로 찾는 앱이에요.\n" +
+        "zip을 풀고 안의 apk를 누르면 설치돼요. (안드로이드 전용, 자세한 건 설치방법.txt)"
+private const val INVITE_TEXT_APK =
+    "링크랑 사진 모아 두고 '그거 어디 있더라?' 할 때 바로 찾는 앱이에요.\n" +
+        "받은 파일을 누르면 설치돼요. (안드로이드 전용)"
