@@ -57,6 +57,9 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // One JVM per test class: Robolectric otherwise lets one class's database/WorkManager
+        // leftovers leak into the next and the screenshot tests become flaky.
+        unitTests.all { it.forkEvery = 1 }
     }
 }
 
