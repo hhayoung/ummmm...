@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#111114">
+<meta name="generator" content="그 뭐지">
+<title>여행 계획 · 그 뭐지</title>
+<style>*{box-sizing:border-box;margin:0;padding:0}html{-webkit-text-size-adjust:100%}body{background:#111114;color:#F2F2F5;font-family:Pretendard,"Pretendard Variable",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;letter-spacing:-.01em;line-height:1.45}main{max-width:1120px;margin:0 auto;padding:max(20px,env(safe-area-inset-top)) 14px 40px}header{padding:8px 6px 14px}.brand{font-size:15px;font-weight:900;color:#9A9AA6}.brand b{color:#7CF0C3}h1{font-size:28px;font-weight:900;letter-spacing:-.03em;margin-top:6px;word-break:keep-all}.desc{color:#C9C9D2;font-size:15px;margin-top:6px}.meta{color:#8E8E99;font-size:13px;margin-top:6px}.tools{position:sticky;top:0;z-index:2;background:linear-gradient(#111114 80%,rgba(17,17,20,0));padding:6px 0 10px}.search{display:flex;align-items:center;gap:10px;height:46px;border-radius:23px;background:#24242A;padding:0 16px}.search svg{width:20px;height:20px;fill:#7CF0C3;flex:none}.search input{flex:1;min-width:0;background:none;border:0;outline:0;color:#F2F2F5;font:inherit;font-size:15px}.search input::placeholder{color:#8E8E99}.chips{display:flex;gap:8px;overflow-x:auto;padding-top:10px;scrollbar-width:none}.chip{flex:none;border:0;border-radius:999px;background:#24242A;color:#C9C9D2;font:inherit;font-size:13px;font-weight:600;padding:7px 14px}.chip.on{background:#7CF0C3;color:#0B1F18;font-weight:800}.count{color:#8E8E99;font-size:12px;padding:8px 6px 0;min-height:1em}.grid{column-width:140px;column-gap:10px}.card{display:block;break-inside:avoid;margin-bottom:10px;border-radius:16px;overflow:hidden;background:#1C1C21;color:inherit;text-decoration:none;-webkit-tap-highlight-color:transparent}.card:active{transform:scale(.985)}.img{position:relative;min-height:96px;background:linear-gradient(135deg,var(--pc),#16161a 140%)}.img img{display:block;width:100%;height:auto;position:relative}.ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;color:rgba(255,255,255,.85)}.pill,.ai{position:absolute;font-size:10.5px;font-weight:800;color:#fff;background:rgba(0,0,0,.55);border-radius:999px;padding:3px 8px}.pill{left:8px;bottom:8px}.ai{right:8px;top:8px;color:#7CF0C3}.body{padding:10px 11px 12px}h2{font-size:14px;font-weight:800;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all}ol{list-style:none;counter-reset:n;margin-top:6px}ol li{counter-increment:n;position:relative;padding-left:15px;font-size:12px;color:#B4B4BF;line-height:1.45;margin-top:3px}ol li:before{content:counter(n);position:absolute;left:0;color:#7CF0C3;font-weight:800}.cap{margin-top:5px;font-size:12px;color:#B4B4BF;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.tags{margin-top:6px;font-size:11.5px;font-weight:700;color:#7CF0C3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.by{margin-top:6px;font-size:11px;color:#8E8E99;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.none{text-align:center;color:#8E8E99;padding:48px 0}footer{margin-top:22px}.tip+.tip{margin-top:10px}.tip{background:#1C1C21;border-radius:16px;padding:14px 16px;font-size:13.5px;color:#C9C9D2;line-height:1.55}.tip b{display:block;color:#7CF0C3;font-size:14px;margin-bottom:3px}.made{text-align:center;color:#5E5E6A;font-size:12px;margin-top:18px}@media(min-width:700px){h1{font-size:34px}.grid{column-width:200px}}</style>
+</head>
+<body>
+<main>
+<header>
+<div class="brand">그 뭐지<b>?</b></div>
+<h1>여행 계획</h1>
+<p class="desc">8월 제주</p>
+<p class="meta">링크 3개 · 2026.12.16 공유</p>
+</header>
+<div class="tools">
+<label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14"/></svg><input id="q" type="search" placeholder="제목·요약·#태그로 찾기" autocomplete="off"></label>
+<p id="count" class="count"></p>
+</div>
+<section id="grid" class="grid">
+<a class="card" href="https://www.youtube.com/watch?v=abc123XYZ_1" target="_blank" rel="noopener noreferrer" data-s="제주도 3박4일 캠핑 브이로그 | 협재 해변 캠핑장 추천 제주 서쪽 협재·금능 해변 근처 캠핑장 3곳을 비교했다
+바람이 강한 날을 대비한 타프 설치 요령을 소개한다
+예약은 최소 2주 전에 하는 것이 좋다 제주 서쪽 해안 캠핑장 세 곳을 직접 다녀왔습니다. 캠핑하는 주말 youtube #여행 #캠핑 #제주 캠핑 제주 브이로그 #캠핑 #제주여행" data-c="여행 계획"><div class="img" style="--pc:#FF0033"><span class="ph">YouTube</span><img src="data:image/jpeg;base64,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" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"><span class="pill">YouTube</span><span class="ai">AI 요약</span></div><div class="body"><h2>제주도 3박4일 캠핑 브이로그 | 협재 해변 캠핑장 추천</h2><ol><li>제주 서쪽 협재·금능 해변 근처 캠핑장 3곳을 비교했다</li><li>바람이 강한 날을 대비한 타프 설치 요령을 소개한다</li><li>예약은 최소 2주 전에 하는 것이 좋다</li></ol><p class="tags">#여행  #캠핑  #제주</p><p class="by">캠핑하는 주말</p></div></a>
+<a class="card" href="https://blog.naver.com/sample/223000000001" target="_blank" rel="noopener noreferrer" data-s="성수동 브런치 카페 5곳 솔직 후기 (주차 정보 포함) 성수동 브런치 카페 다섯 곳의 메뉴와 가격을 정리했다
+주말 오전 11시 전에 가야 대기가 짧다
+두 곳은 근처 공영주차장을 이용해야 한다  맛집탐방러 네이버 블로그 #카페 #서울 " data-c="여행 계획"><div class="img" style="--pc:#03C75A"><span class="ph">네이버 블로그</span><img src="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADb/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozv/wAARCAFoAWgDASIAAhEBAxEB/8QAGgABAQADAQEAAAAAAAAAAAAAAAECBAUDBv/EAC4QAQACAQMCBQMDBAMAAAAAAAABAgMRE5EEUhIhMUFRIlNhMnGBI0KhsRQzY//EABgBAQEBAQEAAAAAAAAAAAAAAAABAgME/8QAGhEBAQEBAQEBAAAAAAAAAAAAAAEREgIxIf/aAAwDAQACEQMRAD8A8AV5nuFFQFFQFABRUBRRRRUAFQFFAUEUUVAUAFFRRRUBRQAVFFIUAFQFFQFABlCRCooooAog+bUV7XIUVAUAFFQFFFFFQAVAUUBQRRRUBQAUXRFFFQFFABUUUUAFQFIVAUAFiDRUUUUBQQBRB84or2uQoAKKgKKKKKgAoCioCioqKKgKACiwikQoqAsCgA9ceC+WfKNI+ZQebKtLW/TWZ/aG7j6THT9X1T+XvEREaRGjXKa0K9Lln2iP3l6R0Vve8NtYg5idVq/8L/0/wk9Ff2tEtxTIdVoW6bLX+3X9nnMTHlMTDpk0raNJiJZvlenMWIbl+krPnSdJ+GtfHbHOlo0ZsxqViorKigCgqKCgPnFB7XEUVAUUUUVABUBRQFBFFFQFABRUUUVAU0UAiNZIjWW90/TxjjxW/V/ok0tY4Ok00tk9fhtRER6Quitz8Y1FABRUAFAUEDQmsWjSY1VQaebppp9VPOPh4uk1s+DT66R+8Meo3K1whXNsUUAUQfNqK9riKKKKKgAqAooCgiiioCgAoqKKKgKKAD1wYt3JEe0eqD36XBp/UtHn7NuEiNI0ZOnxigACioAKAoICigAoBoKitPqMPgt4oj6Z/wAPLR0LVi9ZrPpLRtWa2ms+zl6mN+aiorLSgIPnFFe5yFFQAVAUUBQRRRUBQAUVFFFQFFABUUb/AEmPwYtfezSpXxXivzLqRGkREezXlmig0yKKgAoCggKKACgAqACoo1+px+l/4lsJkr48cx+Ev7FjQUWHF1BQHziiva4gKgKKAoIooqAoAKLEIpoooCkKgAqKKKD16WuuePxGroNPoo+u0/huQ15+MX6KKqAKAoICigAoAKgAqKAoCgK0bxpe0flHpnjTLLBwv10nwFBXzgK9jiKKAoIqgqAoAKKikKKAoqACoougoAKg2ui9b/w22n0U/wBS0fMN1ufGL9AVUFBAUUAFABUAFFAVAUUUBUGnn/7ZYM83nllg4366T4CjOq+cUV7nEUEUUVAUAFFRRRUBdBQAVFFFABUBRUHr01vDmj8+TfhzKzpaJj2l06z4qxaPdrzWfUVQaZFFABQAVABRQFQFFFRRUAkYZbeDHM+/pCUatp1tM/MoK4uoKIr5xQe1xFFQFABRUUUVAUUAFRRSFABUBRUBQQG70l9aTSfWGnEM8d5x3i0LKWOjCpWYtWJj0lk6OYCgAqACooCgKKKAqACgNbqL62isez3yX8FJnhp+s6z6ufuteYQorm2CiK+bUV7XEUAFF0RRRUBRQAVFFFABUBRUBQAWINFRRRQe/TZvBPgt6T6fhuOZo2sGfT6Lz+0rPTNjaCFbZAVABQFFFRRUAFAJmIjWSZiI1mWtly+OdI9GbcWTWOXJOS34j0YwLo4266Cgigog+cUHucRRYRSIUVAWBQAVFFNFABUBTRUBQQFiF0BRRUBQBTQVFe2HPNPK3nX/AE263reNazrDnwyra1J1rOiz1jNjoDWp1XfH8w2K5aW9LQ3srOMlBRQVADVhbLSvrOv4hNHoxvkrSPOf4eFuotP6Y0eU6zOsyxfbU8s75bZJ+I+GJornbrYoIooqAKA+bUV7XIUVAU0UAFRRRQAVAUVAUNAIXQiFRRRQFBBQVFFFAFEDRRdEVlF7x6WlnGfJH9zzU2pkem/k+Y4N7JP9zANpkWbWn1mZBWVNFFAUEUUVAUUAUQfNqK9rkKKACooooAKgKKgKACxCwIoooCggKKiiigKEIKCooooCggKKgKKKKCAoqAooCgigoD5xRXtcQFRRYFABUBRUBQAWIIhUUUUBQQFFRRRUBQAUVFFFAUEBRUBRRRQQFFQFFAUEUUVAFAfOAr2uQooAKgKKgKAC6EQqKKKAoqCKKiiioCgAoqKKKAoICioCioooAKKgKKAoICiooooAog+bXQV7nIBUBdBUBQgBlomiooooCioIoqKKKgKACiooooCggKKgKKKKCAoqAooCggKKiiigKCAKIr5wc/cv325Xcv325e/HDXQVzty/fbldy/fblMNdFXO3L99uTcv325MNdHRdHO3Mnfbldy/fbkw10Vc7cyd9uV3L99uUxddE0c7cv325Ny/fblMNdJXN3MnfbldzJ325MNdJXN3L99uV3L99uUw10hzty/fbk3b99uUxddJXN3Mnfbk3Mnfbk5NdNYczcyd9uV3MnfblMNdNXM3Mnfbk3Mnfbkw101czcyd9uV3MnfblMXXTVzNzJ325NzJ325Tk11BzNzJ325Xcyd9uTDXTVy9zJ325Xcyd9uU5XXUVy9zJ9y3K7uTvtycmuorl7mT7luTdyd9uU5NdRXL3cnfbk3cn3LcnJrqq5W5k+5bld3J9y3Kcrrqjl7mT7luV3cn3Lcpya6iuVu5PuW5XdyfctzJya6o5e7k+5bmROTXzyg9ziKACioCgCgIoooCipQUEBQFUFQFABRUAFAUVABUUUAFFQFABRQAVFFABRUUFEHAUHschRUBQBQVFRRQFFSgoICgAoqKKACioAKAoqACoooAKaKgKACigAqKKCAooooIAoDgKK9bkKAKCooCgKKgKCAoAKKKKCAoqACgKKgAqKKAC6CoCgAooAKiiggKKKKCAoACgrgqD1uKgqKAoCioCggKACioooAKCCgoCioAKiigAoqAoAKKACoooICiiiggKACiooKA4ID2OQoIKoJRVBAUAFAVVBAUEBQBVBBQEVVABQQVQAUAUBFVQAUEVVBAUAFAVVBAAB//Z" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"><span class="pill">네이버 블로그</span></div><div class="body"><h2>성수동 브런치 카페 5곳 솔직 후기 (주차 정보 포함)</h2><ol><li>성수동 브런치 카페 다섯 곳의 메뉴와 가격을 정리했다</li><li>주말 오전 11시 전에 가야 대기가 짧다</li><li>두 곳은 근처 공영주차장을 이용해야 한다</li></ol><p class="tags">#카페  #서울</p><p class="by">맛집탐방러</p></div></a>
+<a class="card" href="https://www.instagram.com/p/SAMPLE02/" target="_blank" rel="noopener noreferrer" data-s="을지로 노포 골목 투어 을지로 3가 노포 골목 투어 코스 #서울여행 #노포  seoul.walker instagram #서울 " data-c="여행 계획"><div class="img" style="--pc:#E1306C"><span class="ph">Instagram</span><img src="data:image/jpeg;base64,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" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"><span class="pill">Instagram</span></div><div class="body"><h2>을지로 노포 골목 투어</h2><p class="cap">을지로 3가 노포 골목 투어 코스 #서울여행 #노포</p><p class="tags">#서울</p><p class="by">seoul.walker</p></div></a>
+</section>
+<p id="none" class="none" hidden>찾는 링크가 없어요</p>
+<footer>
+<div class="tip"><b>그 뭐지 앱이 있다면</b>이 파일을 누르고 '그 뭐지'로 열면 링크 3개가 모음·태그·요약과 함께 한 번에 저장돼요.</div>
+<div class="tip"><b>앱이 없다면</b>보낸 사람에게 '그뭐지-설치파일' zip을 받아 풀고, 안의 apk를 누르면 설치돼요. 함께 받았다면 그 파일이에요. (안드로이드 전용, 설치 중 '출처를 알 수 없는 앱' 허용 필요)</div>
+<p class="made">그 뭐지 · 봤던 거, 다시 찾느라 고생하지 않게</p>
+</footer>
+</main>
+<script type="application/json" id="linkbox-data">{
+    "exportedAt": 1797441409559,
+    "title": "여행 계획",
+    "collections": [
+        {
+            "name": "여행 계획",
+            "description": "8월 제주"
+        }
+    ],
+    "links": [
+        {
+            "url": "https://www.youtube.com/watch?v=abc123XYZ_1",
+            "title": "제주도 3박4일 캠핑 브이로그 | 협재 해변 캠핑장 추천",
+            "description": "제주 서쪽 해안 캠핑장 세 곳을 직접 다녀왔습니다.",
+            "siteName": "YouTube",
+            "author": "캠핑하는 주말",
+            "platform": "YOUTUBE",
+            "tags": [
+                "여행",
+                "캠핑",
+                "제주"
+            ],
+            "keywords": "캠핑 제주 브이로그 #캠핑 #제주여행",
+            "summary": "제주 서쪽 협재·금능 해변 근처 캠핑장 3곳을 비교했다\n바람이 강한 날을 대비한 타프 설치 요령을 소개한다\n예약은 최소 2주 전에 하는 것이 좋다",
+            "summaryType": 1,
+            "createdAt": 1797412609514,
+            "collections": [
+                "여행 계획"
+            ]
+        },
+        {
+            "url": "https://blog.naver.com/sample/223000000001",
+            "title": "성수동 브런치 카페 5곳 솔직 후기 (주차 정보 포함)",
+            "siteName": "네이버 블로그",
+            "author": "맛집탐방러",
+            "platform": "NAVER_BLOG",
+            "tags": [
+                "카페",
+                "서울"
+            ],
+            "summary": "성수동 브런치 카페 다섯 곳의 메뉴와 가격을 정리했다\n주말 오전 11시 전에 가야 대기가 짧다\n두 곳은 근처 공영주차장을 이용해야 한다",
+            "summaryType": 2,
+            "createdAt": 1797355009514,
+            "collections": [
+                "여행 계획"
+            ]
+        },
+        {
+            "url": "https://www.instagram.com/p/SAMPLE02/",
+            "title": "을지로 노포 골목 투어",
+            "siteName": "Instagram",
+            "author": "seoul.walker",
+            "platform": "INSTAGRAM",
+            "tags": [
+                "서울"
+            ],
+            "summary": "을지로 3가 노포 골목 투어 코스 #서울여행 #노포",
+            "summaryType": 3,
+            "createdAt": 1797182209514,
+            "collections": [
+                "여행 계획"
+            ]
+        }
+    ]
+}</script>
+<script>(function(){
+var q=document.getElementById('q'),cards=[].slice.call(document.querySelectorAll('.card')),
+count=document.getElementById('count'),none=document.getElementById('none'),col='';
+function run(){var words=q.value.toLowerCase().split(/\s+/).filter(Boolean),n=0;
+cards.forEach(function(c){var s=c.getAttribute('data-s'),ok=words.every(function(w){return s.indexOf(w)>=0;});
+if(ok&&col){ok=c.getAttribute('data-c').split('\t').indexOf(col)>=0;}
+c.style.display=ok?'':'none';if(ok)n++;});
+count.textContent=(words.length||col)?n+'개 보임':'';none.hidden=n>0;}
+q.addEventListener('input',run);
+[].forEach.call(document.querySelectorAll('.chip'),function(b){b.addEventListener('click',function(){
+col=b.getAttribute('data-c');[].forEach.call(document.querySelectorAll('.chip'),function(x){x.classList.toggle('on',x===b);});run();});});
+})();</script>
+</body>
+</html>
