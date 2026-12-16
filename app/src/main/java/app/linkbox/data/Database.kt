@@ -75,6 +75,7 @@ interface LinkDao {
         """
         SELECT c.*,
           (SELECT COUNT(*) FROM link_collection r WHERE r.collectionId = c.id) AS linkCount,
+          (SELECT COUNT(*) FROM media_collection mr WHERE mr.collectionId = c.id) AS mediaCount,
           (SELECT l.imageUrl FROM link_collection r2 JOIN links l ON l.id = r2.linkId
              WHERE r2.collectionId = c.id AND (l.imageUrl IS NOT NULL OR l.thumbPath IS NOT NULL)
              ORDER BY r2.addedAt DESC LIMIT 1) AS coverImage,
@@ -87,9 +88,12 @@ interface LinkDao {
     fun observeCollections(): Flow<List<CollectionWithCount>>
 
     @Query(
-        "SELECT r.collectionId AS collectionId, l.thumbPath AS thumbPath, l.imageUrl AS imageUrl " +
+        "SELECT r.collectionId AS collectionId, l.thumbPath AS thumbPath, l.imageUrl AS imageUrl, r.addedAt AS addedAt " +
             "FROM link_collection r JOIN links l ON l.id = r.linkId " +
-            "WHERE l.thumbPath IS NOT NULL OR l.imageUrl IS NOT NULL ORDER BY r.addedAt DESC"
+            "WHERE l.thumbPath IS NOT NULL OR l.imageUrl IS NOT NULL " +
+            "UNION ALL SELECT mr.collectionId, m.thumbPath, NULL, mr.addedAt " +
+            "FROM media_collection mr JOIN media m ON m.id = mr.mediaId WHERE m.thumbPath IS NOT NULL " +
+            "ORDER BY addedAt DESC"
     )
     fun observeCoverRows(): Flow<List<CoverRow>>
 
@@ -140,22 +144,51 @@ interface LinkDao {
 }
 
 @Database(
-    entities = [LinkEntity::class, CollectionEntity::class, LinkCollectionRef::class],
-    version = 2,
+    entities = [
+        LinkEntity::class, CollectionEntity::class, LinkCollectionRef::class,
+        MediaEntity::class, MediaCollectionRef::class,
+    ],
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): LinkDao
+    abstract fun mediaDao(): MediaDao
 
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "linkbox.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
 
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE links ADD COLUMN thumbAspect REAL NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** Photos and videos. Must match the Room schema of [MediaEntity] / [MediaCollectionRef] exactly. */
+        val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `media` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`uri` TEXT NOT NULL, `isVideo` INTEGER NOT NULL, `mime` TEXT NOT NULL, " +
+                        "`displayName` TEXT NOT NULL, `sizeBytes` INTEGER NOT NULL, `width` INTEGER NOT NULL, " +
+                        "`height` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, `takenAt` INTEGER NOT NULL, " +
+                        "`thumbPath` TEXT, `aspect` REAL NOT NULL, `copied` INTEGER NOT NULL, " +
+                        "`aiDescription` TEXT NOT NULL, `aiStatus` INTEGER NOT NULL, `memo` TEXT NOT NULL, " +
+                        "`tags` TEXT NOT NULL, `favorite` INTEGER NOT NULL, `missing` INTEGER NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_media_uri` ON `media` (`uri`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `media_collection` (`mediaId` INTEGER NOT NULL, " +
+                        "`collectionId` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`mediaId`, `collectionId`), " +
+                        "FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                        "FOREIGN KEY(`collectionId`) REFERENCES `collections`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_media_collection_collectionId` ON `media_collection` (`collectionId`)")
             }
         }
     }

@@ -45,6 +45,7 @@ class LinkRepository(
 ) {
     val dao = db.dao()
     val prefs = Prefs(context)
+    val media = MediaRepository(context, db, prefs)
     private val _ui = kotlinx.coroutines.flow.MutableStateFlow(UiSettings(prefs.fontScale, prefs.themeMode))
     val uiSettings: kotlinx.coroutines.flow.StateFlow<UiSettings> = _ui
 
@@ -532,7 +533,11 @@ class LinkRepository(
 
     suspend fun exportBackup(out: OutputStream) {
         val file = toExport(dao.allLinks(), personal = true).let { f ->
-            f.copy(title = "그 뭐지 전체 백업", collections = dao.allCollections().map { ExportCollection(it.name, it.description) })
+            f.copy(
+                title = "그 뭐지 전체 백업",
+                collections = dao.allCollections().map { ExportCollection(it.name, it.description) },
+                media = media.toExport(),
+            )
         }
         withContext(Dispatchers.IO) { out.write(json.encodeToString(file).toByteArray()) }
     }
@@ -571,7 +576,7 @@ class LinkRepository(
         } else trimmed0
         val parsed = if (trimmed.startsWith("{")) {
             runCatching { json.decodeFromString<LinkBoxFile>(trimmed) }.getOrNull()
-                ?.takeIf { it.links.isNotEmpty() || it.format == LinkBoxFile.FORMAT }
+                ?.takeIf { it.links.isNotEmpty() || it.media.isNotEmpty() || it.format == LinkBoxFile.FORMAT }
         } else null
         val file = parsed ?: run {
             val urls = UrlUtils.extractUrls(trimmed)
@@ -638,11 +643,14 @@ class LinkRepository(
             }.filter { it > 0 }
             if (ids.isNotEmpty()) addToCollections(listOf(linkId), ids)
         }
+        val mediaAdded = if (file.media.isEmpty()) 0 else media.importFromBackup(file.media) { name ->
+            colIds[name] ?: createCollection(name).also { if (it > 0) { colIds[name] = it; createdCollections++ } }
+        }
         widgets.requestUpdate()
-        return ImportResult(added, merged, createdCollections)
+        return ImportResult(added, merged, createdCollections, mediaAdded)
     }
 
-    fun shutdown() = summarizer.close()
+    fun shutdown() { summarizer.close(); media.close() }
 }
 
 private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {

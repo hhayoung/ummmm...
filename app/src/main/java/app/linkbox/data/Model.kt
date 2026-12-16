@@ -134,13 +134,14 @@ data class LinkCollectionRef(
 data class CollectionWithCount(
     @Embedded val collection: CollectionEntity,
     val linkCount: Int,
+    val mediaCount: Int = 0,
     val coverImage: String?,
     val coverThumb: String?,
 )
 
 data class PlatformCount(val platform: String, val count: Int)
 
-data class CoverRow(val collectionId: Long, val thumbPath: String?, val imageUrl: String?)
+data class CoverRow(val collectionId: Long, val thumbPath: String?, val imageUrl: String?, val addedAt: Long)
 
 object Tags {
     fun parse(s: String): List<String> = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }

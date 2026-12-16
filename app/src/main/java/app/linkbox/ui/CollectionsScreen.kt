@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,7 +87,7 @@ fun CollectionsScreen(
             list == null -> Unit
             list.isEmpty() -> EmptyState(
                 "모음이 없어요",
-                "목적별로 링크를 모아 보세요.\n예: 여행 계획, 레시피, 공부 자료\n\n가운데 + 버튼으로 만들 수 있어요.",
+                "목적별로 링크와 사진을 모아 보세요.\n예: 여행 계획, 레시피, 공부 자료\n\n가운데 + 버튼으로 만들 수 있어요.",
                 icon = Icons.Rounded.FolderCopy,
             )
             else -> LazyVerticalGrid(
@@ -158,7 +159,7 @@ private fun CollectionCard(c: CollectionWithCount, covers: List<String>, onClick
             Box(
                 Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(50))
                     .background(Color(0x8C000000)).padding(horizontal = 9.dp, vertical = 3.dp),
-            ) { Text("${c.linkCount}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            ) { Text("${c.linkCount + c.mediaCount}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
         }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -166,7 +167,12 @@ private fun CollectionCard(c: CollectionWithCount, covers: List<String>, onClick
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp),
         )
         Text(
-            c.collection.description.ifBlank { "링크 ${c.linkCount}개" },
+            c.collection.description.ifBlank {
+                listOfNotNull(
+                    "링크 ${c.linkCount}개".takeIf { c.linkCount > 0 || c.mediaCount == 0 },
+                    "사진 ${c.mediaCount}개".takeIf { c.mediaCount > 0 },
+                ).joinToString(" · ")
+            },
             fontSize = 12.sp, color = cs.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp),
         )
@@ -177,25 +183,100 @@ private fun CollectionCard(c: CollectionWithCount, covers: List<String>, onClick
 fun CollectionLinksScreen(
     onBack: () -> Unit,
     onOpenLink: (Long) -> Unit,
+    onOpenMedia: (Long, Long?, String) -> Unit,
     vm: LinksViewModel = viewModel(),
+    mediaVm: MediaViewModel = viewModel(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val collection by vm.collection.collectAsStateWithLifecycle()
     val links by vm.links.collectAsStateWithLifecycle()
+    val media by mediaVm.items.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
     var showEdit by rememberSaveable { mutableStateOf(false) }
     var showDelete by rememberSaveable { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var showShare by rememberSaveable { mutableStateOf(false) }
+    // 0 = links, 1 = photos/videos
+    var mode by rememberSaveable { mutableStateOf<Int?>(null) }
     val cid = vm.collectionId ?: return
+    val pickMedia = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(100)
+    ) { uris -> mediaVm.addPicked(uris) }
 
+    val linkCount = links?.size
+    val mediaCount = media?.size
+    LaunchedEffect(linkCount, mediaCount) {
+        if (mode == null && linkCount != null && mediaCount != null) mode = if (linkCount == 0 && mediaCount > 0) 1 else 0
+    }
     val desc = collection?.description.orEmpty()
-    val count = links?.size
-    LinksScreen(
+    val subtitle = desc.ifBlank { null }
+    val toggle: @Composable () -> Unit = {
+        Row(
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp).clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(4.dp),
+        ) {
+            listOf("링크 ${linkCount ?: 0}", "사진·동영상 ${mediaCount ?: 0}").forEachIndexed { i, label ->
+                val sel = (mode ?: 0) == i
+                Text(
+                    label, fontSize = 13.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                    color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clip(RoundedCornerShape(50))
+                        .background(if (sel) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .clickable { mode = i; searchOpen = false }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                )
+            }
+        }
+    }
+    val menuContent: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+        Spacer(Modifier.width(8.dp))
+        Box {
+            RoundIconButton(Icons.Rounded.MoreVert, "더보기", { menu = true })
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text("모음 공유") },
+                    leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                    onClick = { menu = false; showShare = true },
+                )
+                DropdownMenuItem(
+                    text = { Text("이름·설명 수정") },
+                    leadingIcon = { Icon(Icons.Rounded.Edit, null) },
+                    onClick = { menu = false; showEdit = true },
+                )
+                DropdownMenuItem(
+                    text = { Text("모음 삭제") },
+                    leadingIcon = { Icon(Icons.Rounded.Delete, null) },
+                    onClick = { menu = false; showDelete = true },
+                )
+            }
+        }
+    }
+    if (mode == 1) MediaScreen(
+        vm = mediaVm,
+        onOpenMedia = onOpenMedia,
+        title = collection?.name ?: "",
+        subtitle = subtitle,
+        onBack = onBack,
+        onAdd = {
+            runCatching {
+                pickMedia.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                    )
+                )
+            }
+        },
+        menu = menuContent,
+        headerExtra = toggle,
+        bottomPadding = 100,
+        snackbarLift = 0,
+        searchOpen = searchOpen,
+        onSearchOpenChange = { searchOpen = it },
+    ) else LinksScreen(
         vm = vm,
         title = collection?.name ?: "",
-        subtitle = listOfNotNull(count?.let { "링크 ${it}개" }, desc.ifBlank { null }).joinToString(" · ").ifBlank { null },
+        subtitle = subtitle,
         onOpenLink = onOpenLink,
         onBack = onBack,
         showAddButton = true,
@@ -203,29 +284,8 @@ fun CollectionLinksScreen(
         snackbarLift = 0,
         searchOpen = searchOpen,
         onSearchOpenChange = { searchOpen = it },
-        menu = {
-            Spacer(Modifier.width(8.dp))
-            Box {
-                RoundIconButton(Icons.Rounded.MoreVert, "더보기", { menu = true })
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("모음 공유") },
-                        leadingIcon = { Icon(Icons.Rounded.Share, null) },
-                        onClick = { menu = false; showShare = true },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("이름·설명 수정") },
-                        leadingIcon = { Icon(Icons.Rounded.Edit, null) },
-                        onClick = { menu = false; showEdit = true },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("모음 삭제") },
-                        leadingIcon = { Icon(Icons.Rounded.Delete, null) },
-                        onClick = { menu = false; showDelete = true },
-                    )
-                }
-            }
-        },
+        menu = menuContent,
+        headerExtra = toggle,
     )
 
     if (showShare) {
@@ -240,6 +300,12 @@ fun CollectionLinksScreen(
         }
         ShareChoiceDialog(
             title = "'$name' 공유",
+            linkCount = linkCount ?: 0,
+            mediaCount = mediaCount ?: 0,
+            onMedia = {
+                showShare = false
+                scope.launch { shareMedia(context, mediaVm.media.inCollection(cid)) }
+            },
             onDismiss = { showShare = false },
             onPage = { sharePage(false) },
             onPageWithApp = { sharePage(true) },
@@ -269,7 +335,7 @@ fun CollectionLinksScreen(
     if (showDelete) {
         ConfirmDialog(
             title = "모음을 삭제할까요?",
-            body = "모음만 삭제되고 안에 있던 링크는 그대로 남아요.",
+            body = "모음만 삭제되고 안에 있던 링크와 사진은 그대로 남아요.",
             confirmText = "삭제",
             onDismiss = { showDelete = false },
             onConfirm = {

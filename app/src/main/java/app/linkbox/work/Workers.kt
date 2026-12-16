@@ -59,3 +59,18 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         return Result.success()
     }
 }
+
+/** Writes AI descriptions for saved photos/videos (on-device, no network needed). */
+class MediaAiWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val media = applicationContext.repo.media
+        return try {
+            media.describePending { isStopped }
+            Result.success()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.success()
+        }
+    }
+}

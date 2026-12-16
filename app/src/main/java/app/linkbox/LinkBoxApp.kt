@@ -8,7 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
-class LinkBoxApp : Application() {
+class LinkBoxApp : Application(), coil.ImageLoaderFactory {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     lateinit var repository: LinkRepository
         private set
@@ -18,6 +18,11 @@ class LinkBoxApp : Application() {
         repository = LinkRepository(this, AppDatabase.build(this), appScope)
         runCatching { repository.schedulePeriodicCheck() }
     }
+
+    /** Coil with video-frame decoding, for photos/videos that have no saved thumbnail yet. */
+    override fun newImageLoader(): coil.ImageLoader = coil.ImageLoader.Builder(this)
+        .components { add(coil.decode.VideoFrameDecoder.Factory()) }
+        .build()
 }
 
 val Context.repo: LinkRepository get() = (applicationContext as LinkBoxApp).repository

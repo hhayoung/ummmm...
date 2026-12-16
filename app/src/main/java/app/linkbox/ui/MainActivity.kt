@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -119,6 +121,7 @@ private fun AppNav(
                 onOpenLink = { nav.navigate("link/$it") },
                 onOpenCollection = { nav.navigate("collection/$it") },
                 onOpenSettings = { nav.navigate("settings") },
+                onOpenMedia = { id, cid, q -> nav.navigate("media/$id?cid=${cid ?: -1}&q=${android.net.Uri.encode(q)}") },
                 focusSearch = pendingSearch,
                 onSearchFocused = onPendingSearchHandled,
             )
@@ -133,8 +136,17 @@ private fun AppNav(
             CollectionLinksScreen(
                 onBack = { nav.popBackStack() },
                 onOpenLink = { nav.navigate("link/$it") },
+                onOpenMedia = { id, cid, q -> nav.navigate("media/$id?cid=${cid ?: -1}&q=${android.net.Uri.encode(q)}") },
             )
         }
+        composable(
+            "media/{mid}?cid={cid}&q={q}",
+            arguments = listOf(
+                navArgument("mid") { type = NavType.LongType },
+                navArgument("cid") { type = NavType.LongType; defaultValue = -1L },
+                navArgument("q") { type = NavType.StringType; defaultValue = "" },
+            ),
+        ) { MediaViewerScreen(onBack = { nav.popBackStack() }) }
         composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
     }
 }
@@ -144,6 +156,7 @@ private fun HomeScreen(
     onOpenLink: (Long) -> Unit,
     onOpenCollection: (Long) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenMedia: (Long, Long?, String) -> Unit,
     focusSearch: Boolean,
     onSearchFocused: () -> Unit,
 ) {
@@ -158,6 +171,17 @@ private fun HomeScreen(
     }
     val linksVm: LinksViewModel = viewModel()
     val collectionsVm: CollectionsViewModel = viewModel()
+    val mediaVm: MediaViewModel = viewModel()
+    val pickMedia = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(100)
+    ) { uris -> mediaVm.addPicked(uris) }
+    fun openPicker() = runCatching {
+        pickMedia.launch(
+            androidx.activity.result.PickVisualMediaRequest(
+                androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageAndVideo
+            )
+        )
+    }
 
     // Declared first so the screens' own handlers (search, selection) win; this one only
     // sees back presses on the bare home screen.
@@ -182,6 +206,13 @@ private fun HomeScreen(
                 searchOpen = searchOpen,
                 onSearchOpenChange = { searchOpen = it },
             )
+            1 -> MediaScreen(
+                vm = mediaVm,
+                onOpenMedia = onOpenMedia,
+                onOpenSettings = onOpenSettings,
+                searchOpen = searchOpen,
+                onSearchOpenChange = { searchOpen = it },
+            )
             else -> CollectionsScreen(
                 onOpenCollection = onOpenCollection,
                 onOpenSettings = onOpenSettings,
@@ -190,9 +221,16 @@ private fun HomeScreen(
         }
         GalleryNavBar(
             tab = tab,
-            onTab = { tab = it },
-            onAdd = { if (tab == 0) showAdd = true else showCreate = true },
-            addLabel = if (tab == 0) "링크 추가" else "새 모음",
+            onTab = { if (it != tab) { searchOpen = false; tab = it } },
+            onAdd = {
+                when (tab) {
+                    0 -> showAdd = true
+                    1 -> openPicker()
+                    else -> showCreate = true
+                }
+            },
+            onSearch = { if (tab == 2) tab = 0; searchOpen = true },
+            addLabel = when (tab) { 0 -> "링크 추가"; 1 -> "사진 추가"; else -> "새 모음" },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
@@ -210,12 +248,13 @@ private fun HomeScreen(
     }
 }
 
-/** Bottom bar from the gallery concept: 링크 | round mint + | 모음. */
+/** Bottom bar from the gallery concept: 링크 · 사진 | round mint + | 모음 · 찾기. */
 @Composable
 private fun GalleryNavBar(
     tab: Int,
     onTab: (Int) -> Unit,
     onAdd: () -> Unit,
+    onSearch: () -> Unit,
     addLabel: String,
     modifier: Modifier = Modifier,
 ) {
@@ -228,8 +267,10 @@ private fun GalleryNavBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 NavItem(Icons.Rounded.GridView, "링크", tab == 0, { onTab(0) }, Modifier.weight(1f))
-                Spacer(Modifier.width(88.dp))
-                NavItem(Icons.Rounded.FolderCopy, "모음", tab == 1, { onTab(1) }, Modifier.weight(1f))
+                NavItem(Icons.Rounded.PhotoLibrary, "사진", tab == 1, { onTab(1) }, Modifier.weight(1f))
+                Spacer(Modifier.width(80.dp))
+                NavItem(Icons.Rounded.FolderCopy, "모음", tab == 2, { onTab(2) }, Modifier.weight(1f))
+                NavItem(Icons.Rounded.Search, "찾기", false, onSearch, Modifier.weight(1f))
             }
         }
         Box(

@@ -65,6 +65,7 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
     val deadCount by vm.deadCount.collectAsStateWithLifecycle()
     val checking by vm.checking.collectAsStateWithLifecycle()
     val aiStatus by vm.aiStatus.collectAsStateWithLifecycle()
+    val photoAi by vm.photoAiStatus.collectAsStateWithLifecycle()
     val aiProgress by vm.aiProgress.collectAsStateWithLifecycle()
     val aiEnabled by vm.aiEnabled.collectAsStateWithLifecycle()
     val autoCheck by vm.autoCheck.collectAsStateWithLifecycle()
@@ -109,7 +110,7 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
                 Header("화면")
                 DisplaySettings(ui.fontScale, ui.themeMode, vm.repo::setFontScale, vm.repo::setThemeMode)
 
-                Header("AI 요약")
+                Header("AI 요약·사진 설명")
                 ListItem(
                     headlineContent = { Text("기기 내장 AI로 3줄 요약") },
                     supportingContent = {
@@ -128,6 +129,17 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
                         modifier = Modifier.clickable(enabled = aiProgress == null) { vm.downloadAi() },
                     )
                 }
+                ListItem(
+                    headlineContent = { Text("사진·동영상 AI 설명") },
+                    supportingContent = {
+                        Text(
+                            "상태: " + (photoAi?.label ?: "확인 중…") +
+                                "\n모은 사진을 AI가 보고 '바다, 강아지, 영수증'처럼 설명을 적어 둬서 낱말로 찾을 수 있어요. " +
+                                "위 스위치로 함께 켜고 꺼요. 누르면 설명이 없는 사진을 다시 시도해요."
+                        )
+                    },
+                    modifier = Modifier.clickable { vm.retryPhotoAi() },
+                )
                 ListItem(
                     headlineContent = { Text("AI 상태 다시 확인") },
                     modifier = Modifier.clickable { vm.refreshAi() },

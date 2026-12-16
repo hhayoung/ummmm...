@@ -41,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -86,6 +87,7 @@ sealed interface ShareState {
     data class Saved(val results: List<AddResult>) : ShareState
     data class Import(val preview: ImportPreview) : ShareState
     data class Imported(val result: ImportResult) : ShareState
+    data class MediaSaved(val result: app.linkbox.data.MediaAddResult) : ShareState
 }
 
 class ShareViewModel(app: Application) : AndroidViewModel(app) {
@@ -100,6 +102,35 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val results = repo.addFromText(text, subject)
             _state.value = if (results.isEmpty()) ShareState.NoUrl else ShareState.Saved(results)
+        }
+    }
+
+    /** Photos/videos shared from the gallery. Saved right away, while the read grant is valid. */
+    fun startMedia(uris: List<Uri>, mime: String?) {
+        if (started) return
+        started = true
+        (getApplication<Application>() as app.linkbox.LinkBoxApp).appScope.launch {
+            val r = repo.media.add(uris, mime)
+            _state.value = if (r.ids.isEmpty()) ShareState.NoUrl else ShareState.MediaSaved(r)
+        }
+    }
+
+    fun toggleMediaCollection(ids: List<Long>, collectionId: Long, on: Boolean) = viewModelScope.launch {
+        if (on) repo.media.addToCollections(ids, listOf(collectionId))
+        else repo.media.removeFromCollection(collectionId, ids)
+    }
+
+    fun createCollectionAndAddMedia(ids: List<Long>, name: String, onId: (Long) -> Unit) = viewModelScope.launch {
+        val id = repo.createCollection(name)
+        if (id > 0) { repo.media.addToCollections(ids, listOf(id)); onId(id) }
+    }
+
+    fun saveMediaDetails(ids: List<Long>, tagsInput: String, memo: String) {
+        val media = repo.media
+        (getApplication<Application>() as app.linkbox.LinkBoxApp).appScope.launch {
+            val tags = Tags.fromInput(tagsInput)
+            if (tags.isNotEmpty()) media.addTags(ids, tags)
+            if (memo.isNotBlank()) ids.forEach { id -> media.get(id)?.let { if (it.memo.isBlank()) media.setMemo(id, memo) } }
         }
     }
 
@@ -189,6 +220,12 @@ class ShareActivity : ComponentActivity() {
 
     /** A short note at the bottom of whatever is behind, once the sheet closes. */
     private fun toastSaved() {
+        (vm.state.value as? ShareState.MediaSaved)?.let { m ->
+            val r = m.result
+            val msg = if (r.added == 0) "이미 모아 둔 사진이에요" else "사진·동영상 ${r.added}개를 모았어요"
+            android.widget.Toast.makeText(applicationContext, msg, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         val s = vm.state.value as? ShareState.Saved ?: return
         val r = s.results
         val msg = when {
@@ -200,11 +237,18 @@ class ShareActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent) {
+        val type = intent.type.orEmpty()
+        val isMedia = type.startsWith("image/") || type.startsWith("video/")
         when (intent.action) {
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val list = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+                if (list.isNotEmpty()) vm.startMedia(list, type) else vm.startText("", null)
+            }
             Intent.ACTION_SEND -> {
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT)
                 val stream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                 when {
+                    isMedia && stream != null -> vm.startMedia(listOf(stream), type)
                     !text.isNullOrBlank() -> vm.startText(text, intent.getStringExtra(Intent.EXTRA_SUBJECT))
                     stream != null -> vm.startFile(stream)
                     else -> vm.startText("", null)
@@ -293,6 +337,11 @@ private fun ShareSheet(vm: ShareViewModel, onClose: () -> Unit, onOpenInApp: (Lo
                         onDone = close,
                         onOpenInApp = { id -> saver.fn?.invoke(); saver.fn = null; onOpenInApp(id) },
                     )
+                    is ShareState.MediaSaved -> MediaSavedContent(
+                        vm, s.result,
+                        registerSave = { saver.fn = it },
+                        onDone = close,
+                    )
                     is ShareState.Import -> {
                         val f = s.preview.file
                         Header(Icons.Default.Add, "링크 가져오기")
@@ -316,7 +365,8 @@ private fun ShareSheet(vm: ShareViewModel, onClose: () -> Unit, onOpenInApp: (Lo
                         Text(
                             "새 링크 ${s.result.added}개" +
                                 (if (s.result.merged > 0) ", 기존 링크 ${s.result.merged}개 합침" else "") +
-                                (if (s.result.collections > 0) ", 모음 ${s.result.collections}개 생성" else ""),
+                                (if (s.result.collections > 0) ", 모음 ${s.result.collections}개 생성" else "") +
+                                (if (s.result.media > 0) ", 사진·동영상 ${s.result.media}개" else ""),
                             modifier = Modifier.padding(vertical = 8.dp),
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -470,6 +520,105 @@ private fun SavedContent(
             onConfirm = { name, _ ->
                 newCollection = null
                 if (name.isNotBlank()) vm.createCollectionAndAdd(ids, name)
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MediaSavedContent(
+    vm: ShareViewModel,
+    result: app.linkbox.data.MediaAddResult,
+    registerSave: (() -> Unit) -> Unit,
+    onDone: () -> Unit,
+) {
+    val ids = result.ids
+    val itemsFlow = remember(ids) { kotlinx.coroutines.flow.flow { emit(vm.repo.media.getMany(ids)) } }
+    val items by itemsFlow.collectAsState(initial = emptyList())
+    val collections by vm.repo.observeCollections().collectAsState(initial = emptyList())
+    var chosen by remember { mutableStateOf(setOf<Long>()) }
+    var tagsInput by rememberSaveable { mutableStateOf("") }
+    var memo by rememberSaveable { mutableStateOf("") }
+    var newCollection by rememberSaveable { mutableStateOf<String?>(null) }
+    registerSave { vm.saveMediaDetails(ids, tagsInput, memo) }
+
+    val videos = items.count { it.isVideo }
+    val photos = items.size - videos
+    val what = listOfNotNull(
+        photos.takeIf { it > 0 }?.let { "사진 ${it}장" }, videos.takeIf { it > 0 }?.let { "동영상 ${it}개" },
+    ).joinToString(" · ").ifBlank { "${ids.size}개" }
+    Header(
+        Icons.Default.CheckCircle,
+        if (result.added == 0) "이미 모아 둔 $what" else "$what 모았어요",
+    )
+    Text(
+        "원본은 갤러리에 그대로 두고, 그 뭐지에서 모아 보고 찾을 수 있어요." +
+            (if (result.failed > 0) "\n${result.failed}개는 열 수 없어 건너뛰었어요." else ""),
+        fontSize = 12.5.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+    Spacer(Modifier.height(12.dp))
+    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(items.size) { i ->
+            val m = items[i]
+            Box(Modifier.size(76.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                coil.compose.AsyncImage(
+                    model = m.thumbModel(), contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                )
+                if (m.isVideo) ImagePill(Modifier.align(Alignment.BottomEnd).padding(4.dp)) {
+                    Icon(Icons.Default.PlayArrow, null, Modifier.size(11.dp), tint = Color.White)
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(14.dp))
+    Text("모음에 넣기", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+    Spacer(Modifier.height(6.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        collections.forEach { c ->
+            val id = c.collection.id
+            val on = id in chosen
+            FilterChip(
+                selected = on,
+                onClick = { chosen = if (on) chosen - id else chosen + id; vm.toggleMediaCollection(ids, id, !on) },
+                label = { Text(c.collection.name) },
+            )
+        }
+        AssistChip(
+            onClick = { newCollection = "" },
+            label = { Text("새 모음") },
+            leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(16.dp)) },
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    OutlinedTextField(
+        value = tagsInput, onValueChange = { tagsInput = it },
+        label = { Text("태그 (쉼표나 띄어쓰기로 구분)") },
+        singleLine = true, modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
+    OutlinedTextField(
+        value = memo, onValueChange = { memo = it },
+        label = { Text(if (ids.size > 1) "메모 (모두에 적용)" else "메모") },
+        minLines = 2, modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(12.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Button(onClick = onDone, modifier = Modifier.height(48.dp), contentPadding = PaddingValues(horizontal = 32.dp)) {
+            Text("완료", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+    newCollection?.let { _ ->
+        TextInputDialog(
+            title = "새 모음",
+            label = "이름",
+            confirmText = "만들고 넣기",
+            onDismiss = { newCollection = null },
+            onConfirm = { name, _ ->
+                newCollection = null
+                if (name.isNotBlank()) vm.createCollectionAndAddMedia(ids, name) { chosen = chosen + it }
             },
         )
     }

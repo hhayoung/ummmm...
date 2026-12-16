@@ -12,6 +12,8 @@ data class LinkBoxFile(
     val title: String? = null,
     val collections: List<ExportCollection> = emptyList(),
     val links: List<ExportLink> = emptyList(),
+    /** Photos/videos (backup only: they point into this phone's gallery). */
+    val media: List<ExportMedia> = emptyList(),
 ) {
     companion object {
         const val FORMAT = "linkbox"
@@ -45,6 +47,21 @@ data class ExportLink(
     val collections: List<String> = emptyList(),
 )
 
+@Serializable
+data class ExportMedia(
+    val uri: String,
+    val isVideo: Boolean = false,
+    val mime: String = "",
+    val displayName: String = "",
+    val takenAt: Long = 0,
+    val memo: String = "",
+    val tags: List<String> = emptyList(),
+    val aiDescription: String = "",
+    val favorite: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val collections: List<String> = emptyList(),
+)
+
 data class ImportPreview(
     val file: LinkBoxFile,
     val newLinks: Int,
@@ -52,7 +69,7 @@ data class ImportPreview(
     val isPlainText: Boolean,
 )
 
-data class ImportResult(val added: Int, val merged: Int, val collections: Int)
+data class ImportResult(val added: Int, val merged: Int, val collections: Int, val media: Int = 0)
 
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("settings", Context.MODE_PRIVATE)

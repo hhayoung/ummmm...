@@ -147,11 +147,46 @@ class ScreenshotTest {
                 LinkCollectionRef(ids[2], recipe), LinkCollectionRef(ids[3], study),
                 LinkCollectionRef(ids[5], travel), LinkCollectionRef(ids[4], study),
             ))
+
+            // Photos/videos: copies (file:) so the viewer can open the "original".
+            val media = ctx.repo.media.dao
+            fun photo(n: String, c1: Int, c2: Int, w: Int, h: Int, ago: Long, desc: String, video: Boolean = false,
+                      tags: List<String> = emptyList(), memo: String = "", fav: Boolean = false): Long {
+                val path = thumb("m$n", c1, c2, w, h)
+                return runBlocking {
+                    media.insert(
+                        app.linkbox.data.MediaEntity(
+                            uri = android.net.Uri.fromFile(File(path)).toString(), copied = true,
+                            isVideo = video, mime = if (video) "video/mp4" else "image/jpeg",
+                            displayName = "IMG_$n.jpg", width = w * 8, height = h * 8, sizeBytes = 3_400_000,
+                            durationMs = if (video) 83_000 else 0, takenAt = now - ago, thumbPath = path,
+                            aspect = w.toFloat() / h, aiDescription = desc,
+                            aiStatus = app.linkbox.data.MediaAi.DONE, tags = Tags.join(tags), memo = memo, favorite = fav,
+                        )
+                    )
+                }
+            }
+            val p1 = photo("1", 0xFF0277BD.toInt(), 0xFF80DEEA.toInt(), 300, 400, day / 2,
+                "협재 해변의 에메랄드빛 바다와 하얀 모래사장\n바다, 해변, 제주, 여름, 맑은 하늘", tags = listOf("여행"),
+                memo = "물 색깔 최고였던 날", fav = true)
+            val p2 = photo("2", 0xFFFF8F00.toInt(), 0xFFFFE082.toInt(), 400, 300, day / 2 + 3_600_000,
+                "노을 지는 바닷가에서 찍은 캠핑 텐트\n캠핑, 텐트, 노을, 바닷가")
+            val p3 = photo("3", 0xFF6D4C41.toInt(), 0xFFFFCC80.toInt(), 400, 400, day + 1000,
+                "브런치 카페의 팬케이크와 라떼\n카페, 브런치, 팬케이크, 커피")
+            val p4 = photo("4", 0xFF2E7D32.toInt(), 0xFFAED581.toInt(), 400, 225, 2 * day,
+                "숲길을 걷는 강아지\n강아지, 산책, 숲, 가을", video = true, tags = listOf("우리집"))
+            val p5 = photo("5", 0xFF5E35B1.toInt(), 0xFFF48FB1.toInt(), 300, 400, 8 * day,
+                "야경이 보이는 도시 전망대\n야경, 도시, 전망대, 밤")
+            val p6 = photo("6", 0xFF455A64.toInt(), 0xFFB0BEC5.toInt(), 400, 300, 40 * day,
+                "식당 영수증\n영수증, 식당, 가격", tags = listOf("정산"))
+            media.insertRefs(listOf(p1, p2, p4).map { app.linkbox.data.MediaCollectionRef(it, travel) })
+            media.insertRefs(listOf(app.linkbox.data.MediaCollectionRef(p3, recipe)))
+            p5 + p6
         }
     }
 
-    private fun ComposeTestRule.waitText(text: String) {
-        waitUntil(10_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun ComposeTestRule.waitText(text: String, ms: Long = 10_000) {
+        waitUntil(ms) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         Thread.sleep(300); waitForIdle()
     }
 
@@ -208,6 +243,62 @@ class ScreenshotTest {
         ActivityScenario.launch<ShareActivity>(intent).also { current = it }.use {
             compose.waitText("그 뭐지에 저장했어요"); compose.waitText("봄 제주 여행 코스")
             shot("5_share")
+        }
+    }
+
+    @Test fun photos() {
+        ActivityScenario.launch(MainActivity::class.java).also { current = it }.use {
+            compose.waitText("제주도 3박4일")
+            compose.onAllNodesWithText("사진")[0].performClick()
+            compose.waitText("동영상 1개")
+            shot("7_photos")
+            compose.onNodeWithContentDescription("협재 해변의 에메랄드빛 바다와 하얀 모래사장").performClick()
+            compose.waitText("물 색깔 최고였던 날")
+            shot("8_photo_viewer")
+            compose.onNodeWithText("정보·메모").performClick()
+            compose.waitText("AI 설명")
+            shot("9_photo_info")
+        }
+    }
+
+    @Test fun photoSearchAndCollection() {
+        ActivityScenario.launch(MainActivity::class.java).also { current = it }.use {
+            compose.waitText("제주도 3박4일")
+            compose.onAllNodesWithText("사진")[0].performClick()
+            compose.waitText("동영상 1개")
+            compose.onNodeWithContentDescription("검색").performClick()
+            compose.onNode(hasSetTextAction()).performTextInput("바다")
+            compose.waitText("검색 결과")
+            compose.waitUntil(5000) { compose.onAllNodesWithText("1개").fetchSemanticsNodes().isNotEmpty() }
+            shot("10_photo_search")
+        }
+        val travel = runBlocking { ctx.repo.dao.getCollectionByName("여행 계획")!!.id }
+        ActivityScenario.launch<MainActivity>(Intent(ctx, MainActivity::class.java)).also { current = it }.use {
+            compose.waitText("제주도 3박4일")
+            compose.onNodeWithText("모음").performClick()
+            compose.waitText("여행 계획")
+            compose.onNodeWithText("여행 계획").performClick()
+            compose.waitText("사진·동영상 3")
+            compose.onNodeWithText("사진·동영상 3").performClick()
+            compose.waitText("동영상 1개")
+            shot("11_collection_photos")
+        }
+        check(travel > 0)
+    }
+
+    @Test fun photoShareSheet() {
+        val uris = (1..3).map { i ->
+            val bmp = Bitmap.createBitmap(600, 400 + i * 100, Bitmap.Config.ARGB_8888)
+            Canvas(bmp).drawColor(listOf(0xFF26A69A, 0xFFEF5350, 0xFF5C6BC0)[i - 1].toInt())
+            val f = File(ctx.cacheDir, "shared_$i.jpg")
+            f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            android.net.Uri.fromFile(f)
+        }
+        val intent = Intent(ctx, ShareActivity::class.java).setAction(Intent.ACTION_SEND_MULTIPLE).setType("image/*")
+            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+        ActivityScenario.launch<ShareActivity>(intent).also { current = it }.use {
+            compose.waitText("사진 3장 모았어요", 30_000)
+            shot("12_photo_share")
         }
     }
 

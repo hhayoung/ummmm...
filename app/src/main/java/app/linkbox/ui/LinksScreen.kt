@@ -98,6 +98,7 @@ fun LinksScreen(
     onOpenSettings: (() -> Unit)? = null,
     subtitle: String? = null,
     menu: @Composable RowScope.() -> Unit = {},
+    headerExtra: @Composable () -> Unit = {},
     showAddButton: Boolean = false,
     bottomPadding: Int = 120,
     snackbarLift: Int = 100,
@@ -207,6 +208,8 @@ fun LinksScreen(
                     menu()
                 }
             }
+
+            headerExtra()
 
             // ---------------------------------------------------------- tabs
             val noFilter = query.platform == null && !query.favoritesOnly && !query.deadOnly
@@ -388,12 +391,13 @@ private fun SortButton(current: SortOrder, onSort: (SortOrder) -> Unit) {
 }
 
 @Composable
-private fun SearchBar(
+internal fun SearchBar(
     text: String,
     onText: (String) -> Unit,
     focus: FocusRequester,
     onClose: () -> Unit,
     onDone: () -> Unit,
+    placeholder: String = "그 뭐였지? 제목·요약·#태그·메모",
 ) {
     val cs = MaterialTheme.colorScheme
     Row(
@@ -409,7 +413,7 @@ private fun SearchBar(
             Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f)) {
                 if (text.isEmpty()) Text(
-                    "그 뭐였지? 제목·요약·#태그·메모",
+                    placeholder,
                     fontSize = 15.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 BasicTextField(
@@ -435,7 +439,7 @@ private fun SearchBar(
 }
 
 @Composable
-private fun SelectionBar(
+internal fun SelectionBar(
     count: Int,
     onClose: () -> Unit,
     onCollect: () -> Unit,

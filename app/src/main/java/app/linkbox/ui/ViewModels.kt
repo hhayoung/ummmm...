@@ -7,6 +7,11 @@ import androidx.lifecycle.viewModelScope
 import app.linkbox.data.AddResult
 import app.linkbox.data.LinkEntity
 import app.linkbox.data.LinkQuery
+import app.linkbox.data.MediaAccess
+import app.linkbox.data.MediaEntity
+import app.linkbox.data.MediaKind
+import app.linkbox.data.MediaQuery
+import app.linkbox.data.Tags
 import app.linkbox.data.Platform
 import app.linkbox.data.SortOrder
 import app.linkbox.fetch.AiStatus
@@ -206,9 +211,20 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
 
+    private val _photoAi = MutableStateFlow<AiStatus?>(null)
+    val photoAiStatus: StateFlow<AiStatus?> = _photoAi.asStateFlow()
+
     init { refreshAi() }
 
-    fun refreshAi() = viewModelScope.launch { _ai.value = repo.summarizer.status() }
+    fun refreshAi() = viewModelScope.launch {
+        _ai.value = repo.summarizer.status()
+        _photoAi.value = repo.media.describer.status()
+    }
+
+    fun retryPhotoAi() = viewModelScope.launch {
+        repo.media.retryUnavailableAi()
+        _messages.send("설명이 없는 사진을 다시 시도해요")
+    }
 
     fun downloadAi() = viewModelScope.launch {
         _aiProgress.value = "다운로드 준비 중…"
@@ -223,5 +239,140 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun checkAllNow() { repo.startCheckAllNow(); viewModelScope.launch { _messages.send("전체 링크 확인을 시작했어요") } }
     fun retryFailed() = viewModelScope.launch { _messages.send("${repo.retryFailed()}개 링크를 다시 분석해요") }
     fun refetchAll() = viewModelScope.launch { _messages.send("${repo.refetchAll()}개 링크를 다시 분석해요") }
+    fun message(m: String) = viewModelScope.launch { _messages.send(m) }
+}
+
+/** Photos/videos, for the home 사진 tab (no "id") or one collection (nav argument "id"). */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MediaViewModel(app: Application, handle: SavedStateHandle) : AndroidViewModel(app) {
+    val repo = app.repo
+    val media = repo.media
+    /** Fixed collection when shown inside a collection screen. */
+    val collectionId: Long? = handle.get<Long>("id")
+
+    private val _query = MutableStateFlow(MediaQuery(collectionId = collectionId))
+    val query: StateFlow<MediaQuery> = _query.asStateFlow()
+
+    val items: StateFlow<List<MediaEntity>?> = _query.flatMapLatest { media.observe(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val collections = repo.observeCollections()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val tags = media.observeTags()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _access = MutableStateFlow(media.access())
+    val access: StateFlow<MediaAccess> = _access.asStateFlow()
+
+    private val _selection = MutableStateFlow<Set<Long>>(emptySet())
+    val selection: StateFlow<Set<Long>> = _selection.asStateFlow()
+
+    private val _messages = Channel<String>(Channel.BUFFERED)
+    val messages = _messages.receiveAsFlow()
+
+    fun setText(t: String) = _query.update { it.copy(text = t) }
+    fun searchTag(tag: String) = _query.update { it.copy(text = "#$tag") }
+    fun setKind(k: MediaKind) = _query.update { it.copy(kind = k, favoritesOnly = false) }
+    fun setFavoritesOnly(v: Boolean) = _query.update { it.copy(favoritesOnly = v, kind = MediaKind.ALL) }
+    fun setCollection(id: Long?) { if (collectionId == null) _query.update { it.copy(collectionId = id) } }
+
+    /** Called when the screen is shown: permission may have changed in Settings; originals may be gone. */
+    fun refresh() = viewModelScope.launch {
+        _access.value = media.access()
+        media.refreshMissing()
+    }
+
+    fun toggleSelect(id: Long) = _selection.update { if (id in it) it - id else it + id }
+    fun clearSelection() { _selection.value = emptySet() }
+    fun selectAll() { _selection.value = items.value?.map { it.id }?.toSet() ?: emptySet() }
+    private fun selected() = _selection.value.toList()
+
+    fun deleteSelected() = viewModelScope.launch {
+        val ids = selected(); media.delete(ids); clearSelection()
+        _messages.send("${ids.size}개를 그 뭐지에서 뺐어요 (갤러리 원본은 그대로예요)")
+    }
+
+    fun addSelectedToCollections(ids: Set<Long>, newName: String?) = viewModelScope.launch {
+        val all = ids.toMutableSet()
+        if (newName != null) repo.createCollection(newName).takeIf { it > 0 }?.let { all += it }
+        val sel = selected()
+        media.addToCollections(sel, all)
+        clearSelection()
+        if (all.isNotEmpty()) _messages.send("${sel.size}개를 모음에 넣었어요")
+    }
+
+    fun addTagsToSelected(input: String) = viewModelScope.launch {
+        val t = Tags.fromInput(input)
+        if (t.isEmpty()) return@launch
+        media.addTags(selected(), t); clearSelection(); _messages.send("태그를 추가했어요")
+    }
+
+    fun removeSelectedFromCollection() = viewModelScope.launch {
+        val cid = collectionId ?: _query.value.collectionId ?: return@launch
+        val ids = selected(); media.removeFromCollection(cid, ids); clearSelection()
+        _messages.send("${ids.size}개를 모음에서 뺐어요")
+    }
+
+    fun redescribeSelected() = viewModelScope.launch {
+        val ids = selected(); media.redescribe(ids); clearSelection(); _messages.send("AI 설명을 다시 만들어요")
+    }
+
+    suspend fun selectedForShare(): List<MediaEntity> = media.getMany(selected()).also { clearSelection() }
+
+    /** Photos picked with the system photo picker (+ button). */
+    fun addPicked(uris: List<android.net.Uri>) = viewModelScope.launch {
+        if (uris.isEmpty()) return@launch
+        _messages.send("저장하는 중…")
+        val target = collectionId ?: _query.value.collectionId
+        val r = media.add(uris, collectionIds = listOfNotNull(target), persistable = true)
+        _messages.send(
+            when {
+                r.added == 0 && r.existed > 0 -> "이미 저장된 사진이에요"
+                r.failed > 0 && r.added == 0 -> "저장하지 못했어요"
+                else -> "사진·동영상 ${r.added}개를 저장했어요"
+            }
+        )
+    }
+
+    fun message(m: String) = viewModelScope.launch { _messages.send(m) }
+}
+
+/** Full-screen viewer that pages through the same list the user came from. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MediaViewerViewModel(app: Application, handle: SavedStateHandle) : AndroidViewModel(app) {
+    val repo = app.repo
+    val media = repo.media
+    val startId: Long = handle.get<Long>("mid") ?: -1
+    private val cid: Long = handle.get<Long>("cid") ?: -1
+    private val q: String = handle.get<String>("q").orEmpty()
+
+    val items: StateFlow<List<MediaEntity>?> =
+        media.observe(MediaQuery(text = q, collectionId = cid.takeIf { it > 0 }))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val collections = repo.observeCollections()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _messages = Channel<String>(Channel.BUFFERED)
+    val messages = _messages.receiveAsFlow()
+
+    fun access() = media.access()
+    fun observeCollectionIds(id: Long) = media.observeCollectionIds(id)
+
+    fun toggleFavorite(id: Long) = viewModelScope.launch { media.toggleFavorite(id) }
+    fun setMemo(id: Long, m: String) = viewModelScope.launch { media.setMemo(id, m) }
+    fun setTags(id: Long, t: List<String>) = viewModelScope.launch { media.setTags(id, t) }
+    fun redescribe(id: Long) = viewModelScope.launch { media.redescribe(listOf(id)); _messages.send("AI 설명을 다시 만들어요") }
+    fun delete(id: Long) = viewModelScope.launch {
+        media.delete(listOf(id)); _messages.send("그 뭐지에서 뺐어요 (갤러리 원본은 그대로예요)")
+    }
+    fun setCollections(id: Long, ids: Set<Long>, newName: String?) = viewModelScope.launch {
+        val all = ids.toMutableSet()
+        if (newName != null) repo.createCollection(newName).takeIf { it > 0 }?.let { all += it }
+        media.setCollections(id, all)
+    }
+    fun markChecked(id: Long) = viewModelScope.launch {
+        val m = media.get(id) ?: return@launch
+        val exists = media.exists(m) ?: return@launch
+        if (exists == m.missing) media.update(m.copy(missing = !exists))
+    }
     fun message(m: String) = viewModelScope.launch { _messages.send(m) }
 }
