@@ -368,7 +368,7 @@ private fun AccentSettings(
             Column(Modifier.weight(1f)) {
                 Text("앱 아이콘도 같은 색으로", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
                 Text(
-                    "홈 화면의 그 뭐지 아이콘 색도 바꿔요. 바꿀 때 앱이 한 번 닫힐 수 있어요.",
+                    "홈 화면 아이콘 색도 함께 바뀌어요.",
                     fontSize = 12.sp, lineHeight = 17.sp, color = cs.onSurfaceVariant,
                 )
             }
@@ -378,11 +378,8 @@ private fun AccentSettings(
     }
     if (confirm) ConfirmDialog(
         title = "아이콘 색도 바꿀까요?",
-        body = "아이콘이 '${accent.label}'(으)로 바뀌어요. 이후 강조색을 고르면 아이콘도 함께 바뀌어요.\n\n" +
-            "• 바꾸는 순간 앱이 한 번 닫힐 수 있어요.\n" +
-            "• 홈 화면에 둔 아이콘이 사라지면 앱스 화면에서 다시 꺼내 주세요.\n" +
-            "• 위젯과 저장한 링크·사진은 그대로예요.\n" +
-            "• 갤럭시 '테마 아이콘'을 켜 두었다면 그 색이 먼저 적용돼요.",
+        body = "아이콘이 '${accent.label}'(으)로 바로 바뀌어요. 이후 강조색을 고르면 아이콘도 같이 바뀌어요.\n\n" +
+            "갤럭시 '테마 아이콘'을 켜 두었다면 그 색이 먼저 적용돼요.",
         confirmText = "바꾸기",
         onDismiss = { confirm = false },
         onConfirm = { confirm = false; onIconFollows(true) },
