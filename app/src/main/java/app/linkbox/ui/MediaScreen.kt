@@ -54,6 +54,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.linkbox.data.MediaKind
+import app.linkbox.data.MediaQuery
 import kotlinx.coroutines.launch
 
 /**
@@ -65,7 +66,7 @@ fun MediaScreen(
     vm: MediaViewModel,
     onOpenMedia: (id: Long, collectionId: Long?, query: String) -> Unit,
     modifier: Modifier = Modifier,
-    title: String = "사진",
+    title: String = "앨범",
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
@@ -180,27 +181,8 @@ fun MediaScreen(
             }
             headerExtra()
 
-            // ---------------------------------------------------------- tabs
-            val all = query.kind == MediaKind.ALL && !query.favoritesOnly &&
-                (vm.collectionId != null || query.collectionId == null)
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(top = 2.dp),
-            ) {
-                item { TextTab("전체", all, { vm.setKind(MediaKind.ALL); vm.setCollection(null) }) }
-                item { TextTab("사진", query.kind == MediaKind.PHOTO, { vm.setKind(MediaKind.PHOTO) }) }
-                item { TextTab("동영상", query.kind == MediaKind.VIDEO, { vm.setKind(MediaKind.VIDEO) }) }
-                item { TextTab("즐겨찾기", query.favoritesOnly, { vm.setFavoritesOnly(!query.favoritesOnly) }) }
-                if (vm.collectionId == null) {
-                    items(collections.filter { it.mediaCount > 0 }, key = { "c" + it.collection.id }) { c ->
-                        val id = c.collection.id
-                        TextTab(c.collection.name, query.collectionId == id, {
-                            vm.setCollection(if (query.collectionId == id) null else id)
-                        }, count = c.mediaCount)
-                    }
-                }
-            }
+            // ---------------------------------------------------------- filters
+            MediaFilters(vm, query)
 
             if (query.text.startsWith("#") && !query.text.contains(' ')) {
                 val prefix = query.text.drop(1)
@@ -215,7 +197,7 @@ fun MediaScreen(
             when {
                 list == null -> Unit
                 list.isEmpty() -> EmptyState(
-                    if (query.text.isNotEmpty()) "찾는 사진이 없어요" else "아직 모은 사진이 없어요",
+                    if (query.text.isNotEmpty() || query.tags.isNotEmpty() || query.favoritesOnly || query.kind != MediaKind.ALL || (vm.collectionId == null && query.collectionId != null)) "찾는 사진이 없어요" else "아직 모은 사진이 없어요",
                     if (query.text.isNotEmpty()) "다른 단어나 날짜(예: 8월, 2025년)로 찾아보세요."
                     else "갤러리에서 사진·동영상을 여러 장 고르고\n'공유' → '그 뭐지'를 누르거나\n+ 버튼으로 골라 넣어 보세요.\n\n원본은 갤러리에 그대로 있고, 그 뭐지는 모아 보기만 해요.",
                     icon = Icons.Rounded.PhotoLibrary,
@@ -283,4 +265,59 @@ fun MediaScreen(
         onDismiss = { showDelete = false },
         onConfirm = { showDelete = false; vm.deleteSelected() },
     )
+}
+
+
+/** [전체|사진|동영상] [★] [모음 ▾] [태그 ▾] + chosen chips. */
+@Composable
+private fun MediaFilters(vm: MediaViewModel, query: MediaQuery) {
+    val collections by vm.collections.collectAsStateWithLifecycle()
+    val covers by vm.covers.collectAsStateWithLifecycle()
+    val tagCounts by vm.tagCounts.collectAsStateWithLifecycle()
+    var sheet by rememberSaveable { mutableStateOf("") }
+    val freeCollection = vm.collectionId == null
+    val chosenCollection = if (freeCollection) collections.firstOrNull { it.collection.id == query.collectionId } else null
+
+    FilterRow {
+        Segmented(listOf("전체", "사진", "동영상"), query.kind.ordinal) { vm.setKind(MediaKind.entries[it]) }
+        FavoritePill(query.favoritesOnly) { vm.setFavoritesOnly(!query.favoritesOnly) }
+        if (freeCollection) FilterPill(chosenCollection?.collection?.name ?: "모음", chosenCollection != null, { sheet = "collection" })
+        FilterPill(
+            when (query.tags.size) { 0 -> "태그"; 1 -> "#" + query.tags[0]; else -> "태그 ${query.tags.size}" },
+            query.tags.isNotEmpty(), { sheet = "tag" },
+        )
+    }
+    val chips = buildList<Pair<String, () -> Unit>> {
+        if (query.favoritesOnly) add("즐겨찾기" to { vm.setFavoritesOnly(false) })
+        chosenCollection?.let { add(it.collection.name to { vm.setCollection(null) }) }
+        query.tags.forEach { t -> add("#$t" to { vm.setTags(query.tags - t) }) }
+    }
+    ActiveFilters(chips, onClearAll = vm::clearFilters)
+
+    when (sheet) {
+        "collection" -> {
+            val items = collectionPickItems(collections, covers) { it.mediaCount }
+            PickerSheet(
+                title = "모음",
+                items = items,
+                selected = setOfNotNull(query.collectionId?.toString()),
+                multi = false,
+                onDismiss = { sheet = "" },
+                onApply = { keys -> vm.setCollection(keys.firstOrNull()?.toLongOrNull()) },
+                recent = remember { vm.recentCollections() }.mapNotNull { id -> items.firstOrNull { it.key == id.toString() } },
+                emptyText = "사진이 든 모음이 아직 없어요",
+            )
+        }
+        "tag" -> PickerSheet(
+            title = "태그",
+            items = tagPickItems(tagCounts),
+            selected = query.tags.toSet(),
+            multi = true,
+            onDismiss = { sheet = "" },
+            onApply = { vm.setTags(it.toList()) },
+            emptyText = "아직 태그가 없어요",
+            icon = TagIcon,
+            prefix = "#",
+        )
+    }
 }

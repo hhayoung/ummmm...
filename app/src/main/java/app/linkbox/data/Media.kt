@@ -83,6 +83,8 @@ data class MediaQuery(
     val collectionId: Long? = null,
     val kind: MediaKind = MediaKind.ALL,
     val favoritesOnly: Boolean = false,
+    /** All of these tags (태그 ▾ filter). */
+    val tags: List<String> = emptyList(),
 ) {
     fun toSql(): SupportSQLiteQuery {
         val args = ArrayList<Any>()
@@ -97,6 +99,10 @@ data class MediaQuery(
             MediaKind.ALL -> Unit
         }
         if (favoritesOnly) where += "m.favorite = 1"
+        for (t in tags) {
+            where += "m.tags LIKE ? ESCAPE '\\'"
+            args += "%," + esc(t) + ",%"
+        }
         val hay = "(' ' || m.memo || ' ' || m.tags || ' ' || m.aiDescription || ' ' || m.displayName || ' ' || " +
             "strftime('%Y', m.takenAt / 1000, 'unixepoch', 'localtime') || '년 ' || " +
             "CAST(strftime('%m', m.takenAt / 1000, 'unixepoch', 'localtime') AS INTEGER) || '월 ' || " +

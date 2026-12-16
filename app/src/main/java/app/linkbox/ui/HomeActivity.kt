@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -267,7 +268,7 @@ private fun GalleryNavBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 NavItem(Icons.Rounded.GridView, "링크", tab == 0, { onTab(0) }, Modifier.weight(1f))
-                NavItem(Icons.Rounded.PhotoLibrary, "사진", tab == 1, { onTab(1) }, Modifier.weight(1f))
+                NavItem(Icons.Rounded.PhotoLibrary, "앨범", tab == 1, { onTab(1) }, Modifier.weight(1f))
                 Spacer(Modifier.width(80.dp))
                 NavItem(Icons.Rounded.FolderCopy, "모음", tab == 2, { onTab(2) }, Modifier.weight(1f))
                 NavItem(Icons.Rounded.Search, "찾기", false, onSearch, Modifier.weight(1f))
@@ -294,7 +295,7 @@ private fun NavItem(icon: ImageVector, label: String, selected: Boolean, onClick
     val cs = MaterialTheme.colorScheme
     val color = if (selected) cs.primary else cs.onSurfaceVariant
     Column(
-        modifier.fillMaxHeight().clickable(
+        modifier.fillMaxHeight().testTag("nav_$label").clickable(
             interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick,
         ),
         horizontalAlignment = Alignment.CenterHorizontally,

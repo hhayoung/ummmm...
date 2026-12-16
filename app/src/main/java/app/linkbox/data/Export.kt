@@ -100,6 +100,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("icon_follows_accent", false)
         set(v) = sp.edit().putBoolean("icon_follows_accent", v).apply()
 
+    /** Collections recently chosen in the 모음 ▾ filter, newest first. */
+    var recentFilterCollections: List<Long>
+        get() = (sp.getString("recent_filter_collections", "") ?: "").split(',').mapNotNull { it.toLongOrNull() }
+        set(v) = sp.edit().putString("recent_filter_collections", v.take(5).joinToString(",")).apply()
+
+    fun rememberFilterCollection(id: Long) {
+        recentFilterCollections = listOf(id) + recentFilterCollections.filter { it != id }
+    }
+
     var lastFullCheck: Long
         get() = sp.getLong("last_full_check", 0)
         set(v) = sp.edit().putLong("last_full_check", v).apply()

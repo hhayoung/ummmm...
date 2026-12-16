@@ -105,6 +105,9 @@ class LinkRepository(
             .map { it.key }
     }
 
+    /** Tags with how many links use them, most used first. */
+    fun observeTagCounts(): Flow<List<Pair<String, Int>>> = dao.observeAllTags().map { rows -> tagCounts(rows) }
+
     suspend fun getLink(id: Long) = dao.getLink(id)
     suspend fun queryLinks(q: LinkQuery) = dao.queryLinks(q.toSql())
 
@@ -664,6 +667,11 @@ class LinkRepository(
 
     fun shutdown() { summarizer.close(); media.close() }
 }
+
+internal fun tagCounts(rows: List<String>): List<Pair<String, Int>> =
+    rows.flatMap { Tags.parse(it) }.groupingBy { it }.eachCount().entries
+        .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+        .map { it.key to it.value }
 
 private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
     val out = java.io.ByteArrayOutputStream()

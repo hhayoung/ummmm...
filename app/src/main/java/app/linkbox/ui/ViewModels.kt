@@ -49,6 +49,11 @@ class LinksViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val deadCount = repo.observeDeadCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    val tagCounts = repo.observeTagCounts()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val covers = repo.observeCollectionCovers()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+    fun recentCollections(): List<Long> = repo.prefs.recentFilterCollections
     val collection = (if (collectionId != null) repo.observeCollection(collectionId) else flowOf(null))
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -64,6 +69,13 @@ class LinksViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
     fun setDeadOnly(v: Boolean) = _query.update { it.copy(deadOnly = v) }
     fun setSort(s: SortOrder) = _query.update { it.copy(sort = s) }
     fun searchTag(tag: String) = _query.update { it.copy(text = "#$tag") }
+    fun setCollection(id: Long?) {
+        if (collectionId != null) return
+        _query.update { it.copy(collectionId = id) }
+        if (id != null) repo.prefs.rememberFilterCollection(id)
+    }
+    fun setTags(t: List<String>) = _query.update { it.copy(tags = t) }
+    fun clearFilters() = _query.update { LinkQuery(text = it.text, sort = it.sort, collectionId = collectionId) }
 
     fun toggleSelect(id: Long) = _selection.update { if (id in it) it - id else it + id }
     fun clearSelection() { _selection.value = emptySet() }
@@ -274,6 +286,11 @@ class MediaViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val tags = media.observeTags()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val tagCounts = media.observeTagCounts()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val covers = repo.observeCollectionCovers()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+    fun recentCollections(): List<Long> = repo.prefs.recentFilterCollections
 
     private val _access = MutableStateFlow(media.access())
     val access: StateFlow<MediaAccess> = _access.asStateFlow()
@@ -286,9 +303,15 @@ class MediaViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
 
     fun setText(t: String) = _query.update { it.copy(text = t) }
     fun searchTag(tag: String) = _query.update { it.copy(text = "#$tag") }
-    fun setKind(k: MediaKind) = _query.update { it.copy(kind = k, favoritesOnly = false) }
-    fun setFavoritesOnly(v: Boolean) = _query.update { it.copy(favoritesOnly = v, kind = MediaKind.ALL) }
-    fun setCollection(id: Long?) { if (collectionId == null) _query.update { it.copy(collectionId = id) } }
+    fun setKind(k: MediaKind) = _query.update { it.copy(kind = k) }
+    fun setFavoritesOnly(v: Boolean) = _query.update { it.copy(favoritesOnly = v) }
+    fun setCollection(id: Long?) {
+        if (collectionId != null) return
+        _query.update { it.copy(collectionId = id) }
+        if (id != null) repo.prefs.rememberFilterCollection(id)
+    }
+    fun setTags(t: List<String>) = _query.update { it.copy(tags = t) }
+    fun clearFilters() = _query.update { MediaQuery(text = it.text, collectionId = collectionId) }
 
     /** Called when the screen is shown: permission may have changed in Settings; originals may be gone. */
     fun refresh() = viewModelScope.launch {

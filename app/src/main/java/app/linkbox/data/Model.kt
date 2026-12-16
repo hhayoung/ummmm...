@@ -169,6 +169,8 @@ data class LinkQuery(
     val favoritesOnly: Boolean = false,
     val deadOnly: Boolean = false,
     val sort: SortOrder = SortOrder.NEWEST,
+    /** All of these tags (태그 ▾ filter). */
+    val tags: List<String> = emptyList(),
 ) {
     fun toSql(): SimpleSQLiteQuery {
         val where = mutableListOf<String>()
@@ -185,6 +187,10 @@ data class LinkQuery(
         }
         if (favoritesOnly) where += "l.favorite = 1"
         if (deadOnly) where += "l.linkStatus = ${LinkStatus.DEAD}"
+        for (t in tags) {
+            where += "l.tags LIKE ? ESCAPE '\\'"
+            args += "%,${escape(t)},%"
+        }
 
         val haystack = "(l.title || ' ' || l.description || ' ' || l.siteName || ' ' || l.author || ' ' || " +
             "l.url || ' ' || l.keywords || ' ' || l.tags || ' ' || l.memo || ' ' || l.summary || ' ' || l.contentText)"

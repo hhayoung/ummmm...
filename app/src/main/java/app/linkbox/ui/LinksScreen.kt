@@ -80,6 +80,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.linkbox.data.LinkEntity
 import app.linkbox.data.Platform
 import app.linkbox.data.SortOrder
+import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.LinkOff
 import app.linkbox.fetch.UrlUtils
 import app.linkbox.ui.theme.Pretendard
 import kotlinx.coroutines.launch
@@ -211,36 +214,8 @@ fun LinksScreen(
 
             headerExtra()
 
-            // ---------------------------------------------------------- tabs
-            val noFilter = query.platform == null && !query.favoritesOnly && !query.deadOnly
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(top = 2.dp),
-            ) {
-                item {
-                    TextTab("전체", noFilter, {
-                        vm.setPlatform(null); vm.setFavoritesOnly(false); vm.setDeadOnly(false)
-                    })
-                }
-                item {
-                    TextTab("즐겨찾기", query.favoritesOnly, {
-                        vm.setPlatform(null); vm.setDeadOnly(false); vm.setFavoritesOnly(!query.favoritesOnly)
-                    })
-                }
-                items(platformCounts, key = { it.platform }) { pc ->
-                    val p = Platform.of(pc.platform)
-                    TextTab(p.shortLabel, query.platform == p, {
-                        vm.setFavoritesOnly(false); vm.setDeadOnly(false)
-                        vm.setPlatform(if (query.platform == p) null else p)
-                    }, count = pc.count)
-                }
-                if (deadCount > 0 || query.deadOnly) item {
-                    TextTab("끊긴 링크", query.deadOnly, {
-                        vm.setPlatform(null); vm.setFavoritesOnly(false); vm.setDeadOnly(!query.deadOnly)
-                    }, count = deadCount)
-                }
-            }
+            // ---------------------------------------------------------- filters
+            LinkFilters(vm, query, platformCounts, deadCount)
 
             // ---------------------------------------------------------- # suggestions
             if (query.text.startsWith("#") && !query.text.contains(' ')) {
@@ -255,12 +230,14 @@ fun LinksScreen(
             }
 
             // ---------------------------------------------------------- gallery
+            val noFilter = query.platform == null && !query.favoritesOnly && !query.deadOnly && query.tags.isEmpty() &&
+                (vm.collectionId != null || query.collectionId == null)
             val list = links
             when {
                 list == null -> Unit
                 list.isEmpty() -> EmptyState(
                     if (query.text.isNotEmpty() || !noFilter) "찾는 게 없어요" else "아직 저장한 게 없어요",
-                    if (query.text.isNotEmpty()) "다른 단어로 찾아보거나 탭을 '전체'로 바꿔 보세요."
+                    if (query.text.isNotEmpty() || !noFilter) "다른 단어로 찾아보거나 위 필터를 지워 보세요."
                     else "유튜브·인스타·블로그에서 '공유' → '그 뭐지'를 누르거나\n가운데 + 버튼으로 링크를 넣어 보세요.",
                 )
                 else -> {
@@ -496,4 +473,79 @@ fun AddLinkDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
         onDismiss = onDismiss,
         onConfirm = { text, _ -> onConfirm(text) },
     )
+}
+
+
+/** [플랫폼 ▾] [★] [모음 ▾] [태그 ▾] [끊긴 링크 n] + chosen chips. */
+@Composable
+private fun LinkFilters(
+    vm: LinksViewModel,
+    query: app.linkbox.data.LinkQuery,
+    platformCounts: List<app.linkbox.data.PlatformCount>,
+    deadCount: Int,
+) {
+    val collections by vm.collections.collectAsStateWithLifecycle()
+    val covers by vm.covers.collectAsStateWithLifecycle()
+    val tagCounts by vm.tagCounts.collectAsStateWithLifecycle()
+    var sheet by rememberSaveable { mutableStateOf("") }
+    val freeCollection = vm.collectionId == null
+    val chosenCollection = if (freeCollection) collections.firstOrNull { it.collection.id == query.collectionId } else null
+
+    FilterRow {
+        FilterPill(query.platform?.shortLabel ?: "플랫폼", query.platform != null, { sheet = "platform" })
+        FavoritePill(query.favoritesOnly) { vm.setFavoritesOnly(!query.favoritesOnly) }
+        if (freeCollection) FilterPill(chosenCollection?.collection?.name ?: "모음", chosenCollection != null, { sheet = "collection" })
+        FilterPill(
+            when (query.tags.size) { 0 -> "태그"; 1 -> "#" + query.tags[0]; else -> "태그 ${query.tags.size}" },
+            query.tags.isNotEmpty(), { sheet = "tag" },
+        )
+        if (deadCount > 0 || query.deadOnly) FilterPill(
+            "끊긴 링크 $deadCount", query.deadOnly, { vm.setDeadOnly(!query.deadOnly) },
+            icon = Icons.Rounded.LinkOff, dropdown = false,
+        )
+    }
+    val chips = buildList<Pair<String, () -> Unit>> {
+        query.platform?.let { add(it.shortLabel to { vm.setPlatform(null) }) }
+        if (query.favoritesOnly) add("즐겨찾기" to { vm.setFavoritesOnly(false) })
+        chosenCollection?.let { add(it.collection.name to { vm.setCollection(null) }) }
+        query.tags.forEach { t -> add("#$t" to { vm.setTags(query.tags - t) }) }
+        if (query.deadOnly) add("끊긴 링크" to { vm.setDeadOnly(false) })
+    }
+    ActiveFilters(chips, onClearAll = vm::clearFilters)
+
+    when (sheet) {
+        "platform" -> PickerSheet(
+            title = "플랫폼",
+            items = platformCounts.map { pc -> Platform.of(pc.platform).let { PickItem(it.name, it.label, pc.count) } },
+            selected = setOfNotNull(query.platform?.name),
+            multi = false,
+            onDismiss = { sheet = "" },
+            onApply = { keys -> vm.setPlatform(keys.firstOrNull()?.let { k -> Platform.entries.first { it.name == k } }) },
+            icon = Icons.Rounded.Public,
+        )
+        "collection" -> {
+            val items = collectionPickItems(collections, covers) { it.linkCount }
+            PickerSheet(
+                title = "모음",
+                items = items,
+                selected = setOfNotNull(query.collectionId?.toString()),
+                multi = false,
+                onDismiss = { sheet = "" },
+                onApply = { keys -> vm.setCollection(keys.firstOrNull()?.toLongOrNull()) },
+                recent = remember { vm.recentCollections() }.mapNotNull { id -> items.firstOrNull { it.key == id.toString() } },
+                emptyText = "링크가 든 모음이 아직 없어요",
+            )
+        }
+        "tag" -> PickerSheet(
+            title = "태그",
+            items = tagPickItems(tagCounts),
+            selected = query.tags.toSet(),
+            multi = true,
+            onDismiss = { sheet = "" },
+            onApply = { vm.setTags(it.toList()) },
+            emptyText = "아직 태그가 없어요",
+            icon = Icons.Rounded.Tag,
+            prefix = "#",
+        )
+    }
 }

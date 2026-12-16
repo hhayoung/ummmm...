@@ -11,6 +11,10 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.filterToOne
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -228,7 +232,7 @@ class ScreenshotTest {
     @Test fun collectionsAndSettings() {
         ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
             compose.waitText("제주도 3박4일")
-            compose.onNodeWithText("모음").performClick()
+            compose.onNodeWithTag("nav_모음").performClick()
             compose.waitText("여행 계획")
             shot("3_collections")
             compose.onNodeWithContentDescription("설정").performClick()
@@ -258,7 +262,7 @@ class ScreenshotTest {
     @Test fun photos() {
         ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
             compose.waitText("제주도 3박4일")
-            compose.onAllNodesWithText("사진")[0].performClick()
+            compose.onNodeWithTag("nav_앨범").performClick()
             compose.waitText("동영상 1개")
             shot("7_photos")
             compose.onNodeWithContentDescription("협재 해변의 에메랄드빛 바다와 하얀 모래사장").performClick()
@@ -273,7 +277,7 @@ class ScreenshotTest {
     @Test fun photoSearchAndCollection() {
         ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
             compose.waitText("제주도 3박4일")
-            compose.onAllNodesWithText("사진")[0].performClick()
+            compose.onNodeWithTag("nav_앨범").performClick()
             compose.waitText("동영상 1개")
             compose.onNodeWithContentDescription("검색").performClick()
             compose.onNode(hasSetTextAction()).performTextInput("바다")
@@ -284,7 +288,7 @@ class ScreenshotTest {
         val travel = runBlocking { ctx.repo.dao.getCollectionByName("여행 계획")!!.id }
         ActivityScenario.launch<HomeActivity>(Intent(ctx, HomeActivity::class.java)).also { current = it }.use {
             compose.waitText("제주도 3박4일")
-            compose.onNodeWithText("모음").performClick()
+            compose.onNodeWithTag("nav_모음").performClick()
             compose.waitText("여행 계획")
             compose.onNodeWithText("여행 계획").performClick()
             compose.waitText("사진·동영상 3")
@@ -293,6 +297,30 @@ class ScreenshotTest {
             shot("11_collection_photos")
         }
         check(travel > 0)
+    }
+
+    @Test fun filters() {
+        ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
+            compose.waitText("제주도 3박4일")
+            // Links: 모음 ▾ → 여행 계획 (single choice closes the sheet)
+            compose.onAllNodesWithText("모음").filterToOne(hasTestTag("nav_모음").not()).performClick()
+            compose.waitText("모음 찾기")
+            compose.onAllNodesWithText("여행 계획")[0].performClick()
+            compose.waitUntil(10000) { compose.onAllNodesWithText("모음 찾기").fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithContentDescription("즐겨찾기만").performClick()
+            compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("여행 계획 빼기").fetchSemanticsNodes().isNotEmpty() }
+            shot("12_link_filters")
+            // Album: 태그 ▾ → #우리집 → apply
+            compose.onNodeWithTag("nav_앨범").performClick()
+            compose.waitText("동영상 1개")
+            compose.onNodeWithText("태그").performClick()
+            compose.waitText("태그 찾기")
+            compose.onNodeWithText("#우리집").performClick()
+            compose.onNodeWithText("1개로 보기").performClick()
+            compose.waitText("#우리집") // shown on the pill itself
+            compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("협재 해변의 에메랄드빛 바다와 하얀 모래사장").fetchSemanticsNodes().isEmpty() }
+            shot("13_album_filters")
+        }
     }
 
     @Test fun accentLemon() {

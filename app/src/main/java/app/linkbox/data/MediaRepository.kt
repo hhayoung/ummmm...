@@ -66,6 +66,8 @@ class MediaRepository(
             .entries.sortedByDescending { it.value }.map { it.key }
     }
 
+    fun observeTagCounts(): Flow<List<Pair<String, Int>>> = dao.observeAllTags().map { tagCounts(it) }
+
     // ------------------------------------------------------------------ permission
 
     fun access(): MediaAccess {
