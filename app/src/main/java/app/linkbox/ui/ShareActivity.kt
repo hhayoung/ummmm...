@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.draw.clip
 import android.app.Application
+import app.linkbox.data.HtmlExport
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
@@ -115,6 +116,17 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Links handed over by the "그 뭐지에 저장하기" button of a shared page; always confirmed first. */
+    fun startPayload(d: String?) {
+        if (started) return
+        started = true
+        viewModelScope.launch {
+            val json = d?.let { HtmlExport.decodePayload(it) }
+            val p = json?.let { runCatching { repo.parseImport(it) }.getOrNull() }
+            _state.value = if (p == null) ShareState.NoUrl else ShareState.Import(p)
+        }
+    }
+
     fun confirmImport(p: ImportPreview) {
         _state.value = ShareState.Loading
         viewModelScope.launch { _state.value = ShareState.Imported(repo.applyImport(p.file)) }
@@ -161,7 +173,7 @@ class ShareActivity : ComponentActivity() {
             LinkBoxTheme {
                 ShareSheet(
                     vm = vm,
-                    onClose = { finish() },
+                    onClose = { toastSaved(); finish() },
                     onOpenInApp = { id ->
                         startActivity(
                             Intent(this, MainActivity::class.java)
@@ -175,6 +187,18 @@ class ShareActivity : ComponentActivity() {
         }
     }
 
+    /** A short note at the bottom of whatever is behind, once the sheet closes. */
+    private fun toastSaved() {
+        val s = vm.state.value as? ShareState.Saved ?: return
+        val r = s.results
+        val msg = when {
+            r.size == 1 && r[0].existed -> "이미 저장된 링크예요"
+            r.size == 1 -> "그 뭐지에 저장했어요"
+            else -> "링크 ${r.size}개를 저장했어요"
+        }
+        android.widget.Toast.makeText(applicationContext, msg, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     private fun handle(intent: Intent) {
         when (intent.action) {
             Intent.ACTION_SEND -> {
@@ -186,7 +210,14 @@ class ShareActivity : ComponentActivity() {
                     else -> vm.startText("", null)
                 }
             }
-            Intent.ACTION_VIEW -> intent.data?.let { vm.startFile(it) } ?: vm.startText("", null)
+            Intent.ACTION_VIEW -> {
+                val data = intent.data
+                when {
+                    data == null -> vm.startText("", null)
+                    data.scheme == HtmlExport.SCHEME -> vm.startPayload(data.getQueryParameter("d"))
+                    else -> vm.startFile(data)
+                }
+            }
             ACTION_PASTE -> vm.waitClipboard()
             else -> vm.startText("", null)
         }

@@ -53,7 +53,7 @@ class ScreenshotTest {
         coil.Coil.setImageLoader(coil.ImageLoader.Builder(ctx).allowHardware(false).crossfade(false).build())
         val dao = ctx.repo.dao
         runBlocking {
-            if (dao.allLinks().isNotEmpty()) return@runBlocking
+            if (dao.getByUrl("https://www.youtube.com/watch?v=abc123XYZ_1") != null) return@runBlocking
             val now = System.currentTimeMillis()
             val day = 86_400_000L
             fun thumb(name: String, c1: Int, c2: Int, w: Int = 480, h: Int = 270): String {
@@ -227,6 +227,16 @@ class ScreenshotTest {
         org.junit.Assert.assertEquals(listOf("여행 계획"), preview.file.collections.map { it.name })
         org.junit.Assert.assertTrue(preview.file.links.all { it.collections == listOf("여행 계획") })
         org.junit.Assert.assertEquals(3, preview.existingLinks)
+
+        // The "그 뭐지에 저장하기" button carries the same links.
+        val href = Regex("id=\"save\" class=\"savebtn\" href=\"([^\"]+)\"").find(html)!!.groupValues[1]
+        org.junit.Assert.assertTrue(href.startsWith("intent://import?d="))
+        org.junit.Assert.assertTrue(href.endsWith("#Intent;scheme=geumwoji;end"))
+        val d = href.substringAfter("?d=").substringBefore("#")
+        val fromButton = repo.parseImport(app.linkbox.data.HtmlExport.decodePayload(d)!!)!!
+        org.junit.Assert.assertEquals(preview.file, fromButton.file)
+        org.junit.Assert.assertNull(app.linkbox.data.HtmlExport.decodePayload("not-valid!!"))
+        File(outDir, "payload.txt").writeText(d)
 
         // A title with markup must come out escaped in the page and intact after import.
         val evil = "<script>alert(1)</script> & \"따옴표\""

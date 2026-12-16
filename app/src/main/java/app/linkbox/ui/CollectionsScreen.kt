@@ -200,6 +200,7 @@ fun CollectionLinksScreen(
         onBack = onBack,
         showAddButton = true,
         bottomPadding = 100,
+        snackbarLift = 0,
         searchOpen = searchOpen,
         onSearchOpenChange = { searchOpen = it },
         menu = {

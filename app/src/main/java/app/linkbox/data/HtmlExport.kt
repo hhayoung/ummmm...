@@ -26,6 +26,46 @@ object HtmlExport {
         return html.substring(start + 1, end).trim()
     }
 
+    const val SCHEME = "geumwoji"
+    const val HOST = "import"
+    private const val MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
+
+    /** JSON → raw deflate → base64url, small enough to ride in a link the browser hands to the app. */
+    fun encodePayload(json: String): String {
+        val deflater = java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION, true)
+        val bytes = java.io.ByteArrayOutputStream().use { bos ->
+            java.util.zip.DeflaterOutputStream(bos, deflater).use { it.write(json.toByteArray()) }
+            bos.toByteArray()
+        }
+        deflater.end()
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
+
+    /** Inverse of [encodePayload]; null for anything malformed or unreasonably large. */
+    fun decodePayload(d: String): String? = runCatching {
+        val raw = java.util.Base64.getUrlDecoder().decode(d.trim())
+        val inflater = java.util.zip.Inflater(true)
+        try {
+            java.util.zip.InflaterInputStream(raw.inputStream(), inflater).use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    if (out.size() > MAX_PAYLOAD_BYTES) return null
+                }
+                out.toString(Charsets.UTF_8.name())
+            }
+        } finally {
+            inflater.end()
+        }
+    }.getOrNull()
+
+    /** Android intent: link (Chrome, Samsung Internet, in-app browsers) and the plain scheme link. */
+    fun importLinks(payload: String): Pair<String, String> =
+        "intent://$HOST?d=$payload#Intent;scheme=$SCHEME;end" to "$SCHEME://$HOST?d=$payload"
+
     fun looksLikeHtml(text: String): Boolean {
         val head = text.take(512).trimStart().lowercase()
         return head.startsWith("<!doctype html") || head.startsWith("<html")
@@ -36,6 +76,7 @@ object HtmlExport {
      * @param images one entry per link: a data: URI, an https image URL, or null
      */
     fun build(file: LinkBoxFile, json: String, images: List<String?>): String {
+        val (intentLink, schemeLink) = importLinks(encodePayload(json))
         val title = file.title?.takeIf { it.isNotBlank() } ?: "링크 모음"
         val date = SimpleDateFormat("yyyy.MM.dd", Locale.KOREA).format(Date(file.exportedAt))
         val description = file.collections.singleOrNull()?.description.orEmpty()
@@ -56,6 +97,13 @@ object HtmlExport {
             append("<p class=\"meta\">링크 ").append(file.links.size).append("개 · ").append(date).append(" 공유</p>\n")
             append("</header>\n")
 
+            // ---- open in the app
+            append("<div class=\"save\">\n<a id=\"save\" class=\"savebtn\" href=\"").append(esc(intentLink))
+            append("\" data-scheme=\"").append(esc(schemeLink)).append("\">그 뭐지에 저장하기</a>\n")
+            append("<p class=\"savesub\">앱이 있으면 링크 ").append(file.links.size).append("개가 모음·태그·요약과 함께 바로 저장돼요.</p>\n")
+            append("<p id=\"noapp\" class=\"noapp\" hidden>앱이 열리지 않았나요? 맨 아래 '앱이 없다면'을 보세요. ")
+            append("카카오톡에서 안 되면 오른쪽 위 메뉴에서 '다른 브라우저로 열기'를 누른 뒤 다시 눌러 보세요.</p>\n</div>\n")
+
             // ---- search + chips
             append("<div class=\"tools\">\n<label class=\"search\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14\"/></svg>")
             append("<input id=\"q\" type=\"search\" placeholder=\"제목·요약·#태그로 찾기\" autocomplete=\"off\"></label>\n")
@@ -73,7 +121,7 @@ object HtmlExport {
 
             // ---- footer
             append("<footer>\n<div class=\"tip\"><b>그 뭐지 앱이 있다면</b>")
-            append("이 파일을 누르고 '그 뭐지'로 열면 링크 ").append(file.links.size)
+            append("위의 '그 뭐지에 저장하기'를 누르거나, 이 파일을 '그 뭐지'로 열면 링크 ").append(file.links.size)
             append("개가 모음·태그·요약과 함께 한 번에 저장돼요.</div>\n")
             append("<div class=\"tip\"><b>앱이 없다면</b>")
             append("보낸 사람에게 '그뭐지-설치파일' zip을 받아 풀고, 안의 apk를 누르면 설치돼요. 함께 받았다면 그 파일이에요. (안드로이드 전용, 설치 중 '출처를 알 수 없는 앱' 허용 필요)</div>\n")
@@ -147,6 +195,11 @@ header{padding:8px 6px 14px}
 h1{font-size:28px;font-weight:900;letter-spacing:-.03em;margin-top:6px;word-break:keep-all}
 .desc{color:#C9C9D2;font-size:15px;margin-top:6px}
 .meta{color:#8E8E99;font-size:13px;margin-top:6px}
+.save{padding:4px 0 14px}
+.savebtn{display:flex;align-items:center;justify-content:center;height:54px;border-radius:27px;background:#7CF0C3;color:#0B1F18;font-size:17px;font-weight:900;text-decoration:none;box-shadow:0 6px 24px rgba(124,240,195,.25)}
+.savebtn:active{transform:scale(.98)}
+.savesub{color:#9A9AA6;font-size:12.5px;text-align:center;margin-top:8px}
+.noapp{background:#2A2A33;color:#F2F2F5;border-radius:12px;padding:12px 14px;font-size:13px;margin-top:10px;line-height:1.5}
 .tools{position:sticky;top:0;z-index:2;background:linear-gradient(#111114 80%,rgba(17,17,20,0));padding:6px 0 10px}
 .search{display:flex;align-items:center;gap:10px;height:46px;border-radius:23px;background:#24242A;padding:0 16px}
 .search svg{width:20px;height:20px;fill:#7CF0C3;flex:none}
@@ -184,6 +237,11 @@ footer{margin-top:22px}
 
     private val JS = """
 (function(){
+var save=document.getElementById('save'),noapp=document.getElementById('noapp');
+if(save){
+if(!/Android/i.test(navigator.userAgent)){save.href=save.getAttribute('data-scheme');}
+save.addEventListener('click',function(){setTimeout(function(){if(!document.hidden){noapp.hidden=false;}},2200);});
+}
 var q=document.getElementById('q'),cards=[].slice.call(document.querySelectorAll('.card')),
 count=document.getElementById('count'),none=document.getElementById('none'),col='';
 function run(){var words=q.value.toLowerCase().split(/\s+/).filter(Boolean),n=0;

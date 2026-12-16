@@ -52,6 +52,13 @@
                 <data android:mimeType="application/json" />
                 <data android:mimeType="text/html" />
             </intent-filter>
+            <!-- "그 뭐지에 저장하기" button on a shared web page -->
+            <intent-filter android:label="@string/import_label">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="geumwoji" android:host="import" />
+            </intent-filter>
         </activity>
 
         <activity

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -47,6 +48,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -98,6 +100,7 @@ fun LinksScreen(
     menu: @Composable RowScope.() -> Unit = {},
     showAddButton: Boolean = false,
     bottomPadding: Int = 120,
+    snackbarLift: Int = 100,
     searchOpen: Boolean,
     onSearchOpenChange: (Boolean) -> Unit,
 ) {
@@ -135,7 +138,17 @@ fun LinksScreen(
         modifier = modifier,
         contentWindowInsets = WindowInsets(0),
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbar) },
+        // Lifted above the home bottom bar (링크 | + | 모음), which is drawn on top of this screen.
+        snackbarHost = {
+            SnackbarHost(snackbar, Modifier.navigationBarsPadding().padding(bottom = snackbarLift.dp)) { data ->
+                Snackbar(
+                    data,
+                    shape = RoundedCornerShape(14.dp),
+                    containerColor = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                )
+            }
+        },
         floatingActionButton = {
             if (showAddButton && !selecting) RoundIconButton(
                 Icons.Rounded.Add, "링크 추가", { showAdd = true }, active = true, size = 56.dp,
