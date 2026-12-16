@@ -137,7 +137,15 @@ fun LinkBoxTheme(content: @Composable () -> Unit) {
         2 -> isSystemInDarkTheme()
         else -> true
     }
-    val scheme = if (dark) DarkColors else LightColors
+    val a = settings.accent
+    val scheme = if (dark) DarkColors.copy(
+        primary = Color(a.dark), onPrimary = Color(a.onDark),
+        primaryContainer = Color(a.darkContainer), onPrimaryContainer = Color(a.onDarkContainer),
+        inversePrimary = Color(a.light),
+    ) else LightColors.copy(
+        primary = Color(a.light), primaryContainer = Color(a.lightContainer),
+        onPrimaryContainer = Color(a.onLightContainer), inversePrimary = Color(a.dark),
+    )
 
     val view = LocalView.current
     if (!view.isInEditMode) {

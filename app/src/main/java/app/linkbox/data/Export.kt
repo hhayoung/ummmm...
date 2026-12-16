@@ -91,12 +91,21 @@ class Prefs(context: Context) {
         get() = sp.getInt("theme_mode", 0)
         set(v) = sp.edit().putInt("theme_mode", v).apply()
 
+    var accent: String
+        get() = sp.getString("accent", Accent.MINT.key) ?: Accent.MINT.key
+        set(v) = sp.edit().putString("accent", v).apply()
+
+    /** Change the app icon to the accent color too. Off by default (the launcher may move the icon). */
+    var iconFollowsAccent: Boolean
+        get() = sp.getBoolean("icon_follows_accent", false)
+        set(v) = sp.edit().putBoolean("icon_follows_accent", v).apply()
+
     var lastFullCheck: Long
         get() = sp.getLong("last_full_check", 0)
         set(v) = sp.edit().putLong("last_full_check", v).apply()
 }
 
-data class UiSettings(val fontScale: Float = 1f, val themeMode: Int = 0)
+data class UiSettings(val fontScale: Float = 1f, val themeMode: Int = 0, val accent: Accent = Accent.MINT)
 
 object FontSizes {
     val steps = listOf(0.85f to "작게", 1.0f to "보통", 1.15f to "크게", 1.3f to "더 크게", 1.45f to "아주 크게")

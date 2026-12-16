@@ -54,7 +54,7 @@ import app.linkbox.data.LinkQuery
 import app.linkbox.data.LinkStatus
 import app.linkbox.data.Platform
 import app.linkbox.repo
-import app.linkbox.ui.MainActivity
+import app.linkbox.ui.HomeActivity
 import app.linkbox.ui.ShareActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,17 +84,20 @@ private data class WidgetItem(
     val thumb: Bitmap?,
 )
 
-private data class WidgetData(val title: String, val items: List<WidgetItem>, val scale: Float, val dark: Boolean)
+private data class WidgetData(
+    val title: String, val items: List<WidgetItem>, val scale: Float, val dark: Boolean,
+    val accent: app.linkbox.data.Accent = app.linkbox.data.Accent.MINT,
+)
 
 /** Gallery palette, fixed so the widget matches the app instead of the wallpaper. */
-private class Palette(dark: Boolean) {
+private class Palette(dark: Boolean, a: app.linkbox.data.Accent) {
     val bg = ColorProvider(if (dark) Color(0xFF111114) else Color(0xFFF4F4F7))
     val card = ColorProvider(if (dark) Color(0xFF1C1C21) else Color(0xFFFFFFFF))
     val button = ColorProvider(if (dark) Color(0xFF26262C) else Color(0xFFE6E6EC))
     val text = ColorProvider(if (dark) Color(0xFFF2F2F5) else Color(0xFF111114))
     val sub = ColorProvider(if (dark) Color(0xFF9A9AA6) else Color(0xFF5E5E6A))
-    val accent = ColorProvider(if (dark) Color(0xFF7CF0C3) else Color(0xFF0B8A5F))
-    val onAccent = ColorProvider(if (dark) Color(0xFF0B1F18) else Color(0xFFFFFFFF))
+    val accent = ColorProvider(if (dark) Color(a.dark) else Color(a.light))
+    val onAccent = ColorProvider(if (dark) Color(a.onDark) else Color(0xFFFFFFFF))
     val danger = ColorProvider(Color(0xFFFF6B6B))
 }
 
@@ -141,7 +144,7 @@ class LinkWidget : GlanceAppWidget() {
                     dead = l.linkStatus == LinkStatus.DEAD,
                     thumb = l.thumbPath?.let { loadThumb(it) },
                 )
-            }, ui.fontScale, dark)
+            }, ui.fontScale, dark, ui.accent)
         }.flowOn(Dispatchers.IO)
     }
 
@@ -156,7 +159,7 @@ class LinkWidget : GlanceAppWidget() {
     @Composable
     private fun Content(data: WidgetData?) {
         val context = androidx.glance.LocalContext.current
-        val c = Palette(data?.dark ?: true)
+        val c = Palette(data?.dark ?: true, data?.accent ?: app.linkbox.data.Accent.MINT)
         val k = data?.scale ?: 1f
         Column(
             GlanceModifier.fillMaxSize()
@@ -170,7 +173,7 @@ class LinkWidget : GlanceAppWidget() {
             ) {
                 Column(
                     GlanceModifier.defaultWeight()
-                        .clickable(actionStartActivity(Intent(context, MainActivity::class.java))),
+                        .clickable(actionStartActivity(Intent(context, HomeActivity::class.java))),
                 ) {
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text("그 뭐지", style = TextStyle(color = c.text, fontSize = (17 * k).sp, fontWeight = FontWeight.Bold))
@@ -184,8 +187,8 @@ class LinkWidget : GlanceAppWidget() {
                 }
                 HeaderButton(
                     R.drawable.ic_search, c.button, c.text,
-                    Intent(context, MainActivity::class.java)
-                        .setAction(MainActivity.ACTION_SEARCH)
+                    Intent(context, HomeActivity::class.java)
+                        .setAction(HomeActivity.ACTION_SEARCH)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 )
                 Spacer(GlanceModifier.width(8.dp))

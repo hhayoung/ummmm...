@@ -26,7 +26,7 @@ import app.linkbox.data.LinkStatus
 import app.linkbox.data.Platform
 import app.linkbox.data.SummaryType
 import app.linkbox.data.Tags
-import app.linkbox.ui.MainActivity
+import app.linkbox.ui.HomeActivity
 import app.linkbox.ui.ShareActivity
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
@@ -53,7 +53,10 @@ class ScreenshotTest {
         coil.Coil.setImageLoader(coil.ImageLoader.Builder(ctx).allowHardware(false).crossfade(false).build())
         val dao = ctx.repo.dao
         runBlocking {
-            if (dao.getByUrl("https://www.youtube.com/watch?v=abc123XYZ_1") != null) return@runBlocking
+            // Start from a clean slate: other test classes may have left data in the same database.
+            dao.deleteLinks(dao.allIds())
+            dao.allCollections().forEach { dao.deleteCollection(it.id) }
+            ctx.repo.media.dao.delete(ctx.repo.media.dao.all().map { it.id })
             val now = System.currentTimeMillis()
             val day = 86_400_000L
             fun thumb(name: String, c1: Int, c2: Int, w: Int = 480, h: Int = 270): String {
@@ -186,6 +189,12 @@ class ScreenshotTest {
     }
 
     private fun ComposeTestRule.waitText(text: String, ms: Long = 10_000) {
+        try {
+            waitUntil(ms) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        } catch (e: Throwable) {
+            runCatching { shot("fail_" + text.take(10)) }
+            throw e
+        }
         waitUntil(ms) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         Thread.sleep(300); waitForIdle()
     }
@@ -205,7 +214,7 @@ class ScreenshotTest {
     }
 
     @Test fun mainScreens() {
-        ActivityScenario.launch(MainActivity::class.java).also { current = it }.use {
+        ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
             compose.waitText("제주도 3박4일")
             shot("1_home")
 
@@ -217,7 +226,7 @@ class ScreenshotTest {
     }
 
     @Test fun collectionsAndSettings() {
-        ActivityScenario.launch(MainActivity::class.java).also { current = it }.use {
+        ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
             compose.waitText("제주도 3박4일")
             compose.onNodeWithText("모음").performClick()
             compose.waitText("여행 계획")
@@ -230,8 +239,8 @@ class ScreenshotTest {
 
     @Test fun detail() {
         val id = runBlocking { ctx.repo.dao.getByUrl("https://www.youtube.com/watch?v=abc123XYZ_1")!!.id }
-        val intent = Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_LINK_ID, id)
-        ActivityScenario.launch<MainActivity>(intent).also { current = it }.use {
+        val intent = Intent(ctx, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_LINK_ID, id)
+        ActivityScenario.launch<HomeActivity>(intent).also { current = it }.use {
             compose.waitText("AI 3줄 요약")
             shot("4_detail")
         }
@@ -247,7 +256,7 @@ class ScreenshotTest {
     }
 
     @Test fun photos() {
-        ActivityScenario.launch(MainActivity::class.java).also { current = it }.use {
+        ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
             compose.waitText("제주도 3박4일")
             compose.onAllNodesWithText("사진")[0].performClick()
             compose.waitText("동영상 1개")
@@ -262,7 +271,7 @@ class ScreenshotTest {
     }
 
     @Test fun photoSearchAndCollection() {
-        ActivityScenario.launch(MainActivity::class.java).also { current = it }.use {
+        ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
             compose.waitText("제주도 3박4일")
             compose.onAllNodesWithText("사진")[0].performClick()
             compose.waitText("동영상 1개")
@@ -273,7 +282,7 @@ class ScreenshotTest {
             shot("10_photo_search")
         }
         val travel = runBlocking { ctx.repo.dao.getCollectionByName("여행 계획")!!.id }
-        ActivityScenario.launch<MainActivity>(Intent(ctx, MainActivity::class.java)).also { current = it }.use {
+        ActivityScenario.launch<HomeActivity>(Intent(ctx, HomeActivity::class.java)).also { current = it }.use {
             compose.waitText("제주도 3박4일")
             compose.onNodeWithText("모음").performClick()
             compose.waitText("여행 계획")
@@ -284,6 +293,22 @@ class ScreenshotTest {
             shot("11_collection_photos")
         }
         check(travel > 0)
+    }
+
+    @Test fun accentLemon() {
+        ctx.repo.setAccent(app.linkbox.data.Accent.LEMON)
+        try {
+            ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
+                compose.waitText("제주도 3박4일")
+                shot("13_accent_lemon_home")
+                compose.onNodeWithContentDescription("설정").performClick()
+                compose.waitText("강조색")
+                compose.onNodeWithText("앱 아이콘도 같은 색으로").performClick() // scrolls into view
+                shot("14_accent_settings")
+            }
+        } finally {
+            ctx.repo.setAccent(app.linkbox.data.Accent.MINT)
+        }
     }
 
     @Test fun photoShareSheet() {
@@ -349,7 +374,7 @@ class ScreenshotTest {
         ctx.repo.setFontScale(1.3f)
         ctx.repo.setThemeMode(1)
         try {
-            ActivityScenario.launch(MainActivity::class.java).also { current = it }.use {
+            ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
                 compose.waitText("제주도 3박4일")
                 shot("8_home_large_light")
             }
@@ -360,7 +385,7 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "w884dp-h832dp-xhdpi")
     fun foldUnfolded() {
-        ActivityScenario.launch(MainActivity::class.java).also { current = it }.use {
+        ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
             compose.waitText("제주도 3박4일")
             shot("7_fold_unfolded")
         }

@@ -211,6 +211,21 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
 
+    private val _iconFollows = MutableStateFlow(repo.prefs.iconFollowsAccent)
+    val iconFollows: StateFlow<Boolean> = _iconFollows.asStateFlow()
+
+    fun setAccent(a: app.linkbox.data.Accent) {
+        if (repo.setAccent(a)) viewModelScope.launch { _messages.send("아이콘도 ${a.label}(으)로 바꿨어요") }
+    }
+
+    fun setIconFollows(on: Boolean) {
+        _iconFollows.value = on
+        val changed = repo.setIconFollowsAccent(on)
+        if (changed) viewModelScope.launch {
+            _messages.send(if (on) "아이콘 색을 바꿨어요" else "아이콘을 기본(민트)으로 되돌렸어요")
+        }
+    }
+
     private val _photoAi = MutableStateFlow<AiStatus?>(null)
     val photoAiStatus: StateFlow<AiStatus?> = _photoAi.asStateFlow()
 

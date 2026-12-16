@@ -37,6 +37,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.foundation.border
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +70,7 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
     val checking by vm.checking.collectAsStateWithLifecycle()
     val aiStatus by vm.aiStatus.collectAsStateWithLifecycle()
     val photoAi by vm.photoAiStatus.collectAsStateWithLifecycle()
+    val iconFollows by vm.iconFollows.collectAsStateWithLifecycle()
     val aiProgress by vm.aiProgress.collectAsStateWithLifecycle()
     val aiEnabled by vm.aiEnabled.collectAsStateWithLifecycle()
     val autoCheck by vm.autoCheck.collectAsStateWithLifecycle()
@@ -109,6 +114,7 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
 
                 Header("화면")
                 DisplaySettings(ui.fontScale, ui.themeMode, vm.repo::setFontScale, vm.repo::setThemeMode)
+                AccentSettings(ui.accent, iconFollows, onAccent = vm::setAccent, onIconFollows = vm::setIconFollows)
 
                 Header("AI 요약·사진 설명")
                 ListItem(
@@ -308,4 +314,77 @@ private fun DisplaySettings(
             }
         }
     }
+}
+
+/** 강조색: six swatches, plus whether the app icon follows. Mint is the default. */
+@Composable
+private fun AccentSettings(
+    accent: app.linkbox.data.Accent,
+    iconFollows: Boolean,
+    onAccent: (app.linkbox.data.Accent) -> Unit,
+    onIconFollows: (Boolean) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val dark = app.linkbox.ui.theme.LocalIsDark.current
+    var confirm by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    Column(
+        Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp)).background(cs.surfaceContainer).padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("강조색", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = cs.onSurface, modifier = Modifier.weight(1f))
+            Text(accent.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.primary)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            app.linkbox.data.Accent.entries.forEach { a ->
+                val sel = a == accent
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(androidx.compose.ui.graphics.Color(if (dark) a.dark else a.light))
+                            .then(
+                                if (sel) Modifier.border(3.dp, cs.onSurface, androidx.compose.foundation.shape.CircleShape)
+                                else Modifier
+                            )
+                            .clickable { onAccent(a) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (sel) Icon(
+                            Icons.Rounded.Check, "선택됨", Modifier.size(22.dp),
+                            tint = androidx.compose.ui.graphics.Color(if (dark) a.onDark else 0xFFFFFFFF),
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        a.label, fontSize = 11.sp, color = if (sel) cs.onSurface else cs.onSurfaceVariant,
+                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("앱 아이콘도 같은 색으로", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                Text(
+                    "홈 화면의 그 뭐지 아이콘 색도 바꿔요. 바꿀 때 앱이 한 번 닫힐 수 있어요.",
+                    fontSize = 12.sp, lineHeight = 17.sp, color = cs.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Switch(checked = iconFollows, onCheckedChange = { on -> if (on) confirm = true else onIconFollows(false) })
+        }
+    }
+    if (confirm) ConfirmDialog(
+        title = "아이콘 색도 바꿀까요?",
+        body = "아이콘이 '${accent.label}'(으)로 바뀌어요. 이후 강조색을 고르면 아이콘도 함께 바뀌어요.\n\n" +
+            "• 바꾸는 순간 앱이 한 번 닫힐 수 있어요.\n" +
+            "• 홈 화면에 둔 아이콘이 사라지면 앱스 화면에서 다시 꺼내 주세요.\n" +
+            "• 위젯과 저장한 링크·사진은 그대로예요.\n" +
+            "• 갤럭시 '테마 아이콘'을 켜 두었다면 그 색이 먼저 적용돼요.",
+        confirmText = "바꾸기",
+        onDismiss = { confirm = false },
+        onConfirm = { confirm = false; onIconFollows(true) },
+    )
 }

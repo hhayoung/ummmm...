@@ -207,8 +207,8 @@ class ShareActivity : ComponentActivity() {
                     onClose = { toastSaved(); finish() },
                     onOpenInApp = { id ->
                         startActivity(
-                            Intent(this, MainActivity::class.java)
-                                .putExtra(MainActivity.EXTRA_LINK_ID, id)
+                            Intent(this, HomeActivity::class.java)
+                                .putExtra(HomeActivity.EXTRA_LINK_ID, id)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                         )
                         finish()

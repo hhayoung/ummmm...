@@ -60,7 +60,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.linkbox.ui.theme.LinkBoxTheme
 
-class MainActivity : ComponentActivity() {
+class HomeActivity : ComponentActivity() {
     companion object {
         const val ACTION_SEARCH = "app.linkbox.action.SEARCH"
         const val EXTRA_LINK_ID = "linkId"

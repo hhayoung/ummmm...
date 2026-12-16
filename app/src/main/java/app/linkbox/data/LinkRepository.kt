@@ -46,11 +46,23 @@ class LinkRepository(
     val dao = db.dao()
     val prefs = Prefs(context)
     val media = MediaRepository(context, db, prefs)
-    private val _ui = kotlinx.coroutines.flow.MutableStateFlow(UiSettings(prefs.fontScale, prefs.themeMode))
+    private val _ui = kotlinx.coroutines.flow.MutableStateFlow(UiSettings(prefs.fontScale, prefs.themeMode, Accent.of(prefs.accent)))
     val uiSettings: kotlinx.coroutines.flow.StateFlow<UiSettings> = _ui
 
     fun setFontScale(v: Float) {
         prefs.fontScale = v; _ui.value = _ui.value.copy(fontScale = v); widgets.requestUpdate()
+    }
+
+    /** Sets the accent; also swaps the app icon when the user chose so. Returns true if the icon changed. */
+    fun setAccent(a: Accent): Boolean {
+        prefs.accent = a.key; _ui.value = _ui.value.copy(accent = a); widgets.requestUpdate()
+        return if (prefs.iconFollowsAccent) runCatching { AppIcon.set(context, a) }.getOrDefault(false) else false
+    }
+
+    /** Returns true if the icon changed. */
+    fun setIconFollowsAccent(on: Boolean): Boolean {
+        prefs.iconFollowsAccent = on
+        return runCatching { AppIcon.set(context, if (on) _ui.value.accent else Accent.MINT) }.getOrDefault(false)
     }
 
     fun setThemeMode(v: Int) {
