@@ -198,6 +198,7 @@ fun PickerSheet(
     emptyText: String = "아직 없어요",
     icon: ImageVector = Icons.Rounded.FolderCopy,
     prefix: String = "",
+    hint: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     var q by rememberSaveable { mutableStateOf("") }
@@ -212,6 +213,10 @@ fun PickerSheet(
                 Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = cs.onSurface, modifier = Modifier.weight(1f))
                 if (multi && chosen.isNotEmpty()) TextButton(onClick = { chosen = emptySet() }) { Text("선택 해제") }
             }
+            if (hint != null) Text(
+                hint, fontSize = 13.sp, color = cs.onSurfaceVariant,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp),
+            )
             Spacer(Modifier.height(10.dp))
             Row(
                 Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp))

@@ -93,6 +93,16 @@ class MediaTest {
         assertEquals(1, media.query(MediaQuery("#여행")).size)
         assertEquals(1, media.query(MediaQuery("협재")).size)
         assertEquals(0, media.query(MediaQuery("바다 -해변")).size)
+        // 태그 ▾ with several tags is OR: 여행 or 두번 → both items.
+        assertEquals(1, media.query(MediaQuery(tags = listOf("여행"))).size)
+        assertEquals(2, media.query(MediaQuery(tags = listOf("여행", "두번"))).size)
+        assertEquals(0, media.query(MediaQuery(tags = listOf("없는태그"))).size)
+        // Links too.
+        repo.addUrl("https://example.com/a").let { repo.setTags(it.linkId, listOf("바다")) }
+        repo.addUrl("https://example.com/b").let { repo.setTags(it.linkId, listOf("캠핑")) }
+        repo.addUrl("https://example.com/c")
+        assertEquals(2, repo.observeLinks(app.linkbox.data.LinkQuery(tags = listOf("바다", "캠핑"))).first().size)
+        assertEquals(1, repo.observeLinks(app.linkbox.data.LinkQuery(tags = listOf("캠핑"))).first().size)
         val cal = Calendar.getInstance().apply { timeInMillis = m.takenAt }
         assertTrue(media.query(MediaQuery("${cal.get(Calendar.MONTH) + 1}월")).any { it.id == m.id })
         assertEquals(0, media.query(MediaQuery(kind = MediaKind.VIDEO)).count { it.id == m.id })

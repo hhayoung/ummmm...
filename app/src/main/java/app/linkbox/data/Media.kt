@@ -83,7 +83,7 @@ data class MediaQuery(
     val collectionId: Long? = null,
     val kind: MediaKind = MediaKind.ALL,
     val favoritesOnly: Boolean = false,
-    /** All of these tags (태그 ▾ filter). */
+    /** Any of these tags (태그 ▾ filter). */
     val tags: List<String> = emptyList(),
 ) {
     fun toSql(): SupportSQLiteQuery {
@@ -99,9 +99,10 @@ data class MediaQuery(
             MediaKind.ALL -> Unit
         }
         if (favoritesOnly) where += "m.favorite = 1"
-        for (t in tags) {
-            where += "m.tags LIKE ? ESCAPE '\\'"
-            args += "%," + esc(t) + ",%"
+        if (tags.isNotEmpty()) {
+            // Any of the chosen tags (OR): picking #바다 and #캠핑 shows both.
+            where += tags.joinToString(" OR ", "(", ")") { "m.tags LIKE ? ESCAPE '\\'" }
+            for (t in tags) args += "%," + esc(t) + ",%"
         }
         val hay = "(' ' || m.memo || ' ' || m.tags || ' ' || m.aiDescription || ' ' || m.displayName || ' ' || " +
             "strftime('%Y', m.takenAt / 1000, 'unixepoch', 'localtime') || '년 ' || " +

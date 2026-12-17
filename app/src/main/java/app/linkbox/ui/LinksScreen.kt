@@ -544,6 +544,7 @@ private fun LinkFilters(
             onDismiss = { sheet = "" },
             onApply = { vm.setTags(it.toList()) },
             emptyText = "아직 태그가 없어요",
+            hint = "여러 개 고르면 그중 하나라도 붙은 걸 모두 보여 줘요",
             icon = Icons.Rounded.Tag,
             prefix = "#",
         )
