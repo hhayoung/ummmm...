@@ -328,6 +328,34 @@ class ScreenshotTest {
         }
     }
 
+    @Test fun dragToSelectLinks() {
+        val workout = "10분 전신 홈트 루틴"
+        val cafe = "성수동 브런치 카페 5곳"
+        val jeju = "제주도 3박4일 캠핑 브이로그"
+        ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
+            compose.waitText(cafe)
+            fun node(t: String) = compose.onAllNodesWithText(t, substring = true)[0]
+            fun drag(from: String, to: String) {
+                val a = node(from).fetchSemanticsNode().boundsInRoot.center
+                val b = node(to).fetchSemanticsNode().boundsInRoot.center
+                node(from).performTouchInput {
+                    down(center)
+                    advanceEventTime(1200)
+                    repeat(10) { i -> moveTo(center + (b - a) * ((i + 1) / 10f)); advanceEventTime(30) }
+                    up()
+                }
+                compose.waitForIdle()
+            }
+            // 홈트 → 성수동: 홈트, 제주, 성수동
+            drag(workout, cafe)
+            compose.waitText("3개 선택")
+            shot("15_drag_select_links")
+            // From a selected card: 성수동 → 제주 unselects both, leaving 홈트
+            drag(cafe, jeju)
+            compose.waitText("1개 선택")
+        }
+    }
+
     @Test fun dragToSelectPhotos() {
         val sea = "협재 해변의 에메랄드빛 바다와 하얀 모래사장"
         val cafe = "브런치 카페의 팬케이크와 라떼"

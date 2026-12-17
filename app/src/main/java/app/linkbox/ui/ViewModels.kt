@@ -78,6 +78,7 @@ class LinksViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
     fun clearFilters() = _query.update { LinkQuery(text = it.text, sort = it.sort, collectionId = collectionId) }
 
     fun toggleSelect(id: Long) = _selection.update { if (id in it) it - id else it + id }
+    fun setSelection(ids: Set<Long>) { _selection.value = ids }
     fun clearSelection() { _selection.value = emptySet() }
     fun selectAll() { _selection.value = links.value?.map { it.id }?.toSet() ?: emptySet() }
 

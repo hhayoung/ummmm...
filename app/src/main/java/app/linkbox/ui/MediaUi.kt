@@ -195,7 +195,7 @@ fun MediaTile(
         )
         if (m.missing) {
             Box(Modifier.fillMaxSize().background(Color(0x99000000)))
-            ImagePill(Modifier.align(Alignment.TopStart).padding(6.dp)) {
+            ImagePill(Modifier.align(Alignment.TopStart).padding(start = if (selecting) 34.dp else 6.dp, top = 6.dp)) {
                 Icon(Icons.Rounded.BrokenImage, null, Modifier.size(11.dp), tint = Color(0xFFFF8A80))
                 Spacer(Modifier.width(3.dp))
                 Text("원본 없음", color = Color(0xFFFF8A80), fontSize = 10.sp, fontWeight = FontWeight.Bold)

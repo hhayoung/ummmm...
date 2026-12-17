@@ -1,5 +1,7 @@
 package app.linkbox.ui
 
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
@@ -279,7 +281,9 @@ fun GalleryCard(
             .clip(shape)
             .background(if (selected) cs.primaryContainer else cs.surfaceContainer)
             .then(if (selected) Modifier.border(2.dp, cs.primary, shape) else Modifier)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            // Touch long-press is handled by the grid (dragToSelect); TalkBack still gets it here.
+            .combinedClickable(onClick = onClick)
+            .semantics { onLongClick("선택") { onLongClick(); true } },
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(link.galleryAspect())) {
             Thumbnail(link, Modifier.fillMaxSize(), shape = RoundedCornerShape(0.dp))
@@ -303,17 +307,17 @@ fun GalleryCard(
                 }
             }
             when {
-                link.fetchStatus == FetchStatus.PENDING -> ImagePill(Modifier.align(Alignment.TopStart).padding(8.dp)) {
+                link.fetchStatus == FetchStatus.PENDING -> ImagePill(Modifier.align(Alignment.TopStart).padding(start = if (selecting) 40.dp else 8.dp, top = 8.dp)) {
                     CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = Color.White)
                     Spacer(Modifier.width(5.dp))
                     Text("분석 중", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
-                link.linkStatus == LinkStatus.DEAD -> ImagePill(Modifier.align(Alignment.TopStart).padding(8.dp)) {
+                link.linkStatus == LinkStatus.DEAD -> ImagePill(Modifier.align(Alignment.TopStart).padding(start = if (selecting) 40.dp else 8.dp, top = 8.dp)) {
                     Icon(Icons.Rounded.LinkOff, null, Modifier.size(11.dp), tint = Color(0xFFFF8A80))
                     Spacer(Modifier.width(3.dp))
                     Text("끊긴 링크", color = Color(0xFFFF8A80), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
-                link.fetchStatus == FetchStatus.FAILED -> ImagePill(Modifier.align(Alignment.TopStart).padding(8.dp)) {
+                link.fetchStatus == FetchStatus.FAILED -> ImagePill(Modifier.align(Alignment.TopStart).padding(start = if (selecting) 40.dp else 8.dp, top = 8.dp)) {
                     Text("분석 실패", color = Color(0xFFFFC857), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             }

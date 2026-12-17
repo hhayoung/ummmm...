@@ -119,6 +119,7 @@ fun LinksScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyStaggeredGridState()
+    val tileBounds = remember { TileBounds() }
     val focusManager = LocalFocusManager.current
     val searchFocus = remember { FocusRequester() }
 
@@ -248,7 +249,12 @@ fun LinksScreen(
                         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = bottomPadding.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalItemSpacing = 10.dp,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().dragToSelect(
+                            gridState, tileBounds,
+                            order = { list.map { it.id } },
+                            selection = { vm.selection.value },
+                            onSelection = vm::setSelection,
+                        ),
                     ) {
                         if (query.text.isNotEmpty()) item(span = StaggeredGridItemSpan.FullLine) {
                             SectionLabel("검색 결과", Modifier.padding(horizontal = 4.dp), trailing = "${list.size}개")
@@ -263,11 +269,11 @@ fun LinksScreen(
                                         SectionLabel(b, Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp))
                                     }
                                 }
-                                item(key = link.id, contentType = "card") { Card(link, selection, selecting, vm, onOpenLink) }
+                                item(key = link.id, contentType = "card") { Card(link, selection, selecting, vm, onOpenLink, tileBounds) }
                             }
                         } else {
                             items(list, key = { it.id }, contentType = { "card" }) { link ->
-                                Card(link, selection, selecting, vm, onOpenLink)
+                                Card(link, selection, selecting, vm, onOpenLink, tileBounds)
                             }
                         }
                     }
@@ -337,6 +343,7 @@ private fun Card(
     selecting: Boolean,
     vm: LinksViewModel,
     onOpenLink: (Long) -> Unit,
+    tileBounds: TileBounds,
 ) {
     GalleryCard(
         link = link,
@@ -344,6 +351,7 @@ private fun Card(
         selecting = selecting,
         onClick = { if (selecting) vm.toggleSelect(link.id) else onOpenLink(link.id) },
         onLongClick = { vm.toggleSelect(link.id) },
+        modifier = Modifier.trackTile(tileBounds, link.id),
     )
 }
 
