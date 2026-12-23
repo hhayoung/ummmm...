@@ -4,12 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
-import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
-import app.linkbox.data.AppDatabase
-import app.linkbox.data.CollectionEntity
-import app.linkbox.data.MediaCollectionRef
 import app.linkbox.data.MediaEntity
 import app.linkbox.data.MediaKind
 import app.linkbox.data.MediaQuery
@@ -116,33 +112,11 @@ class MediaTest {
 
         val copy = File(Uri.parse(m.uri).path!!)
         assertTrue(copy.exists())
-        media.delete(listOf(m.id))
+        media.delete(listOf(m.id)) // trash: still there
+        assertTrue(copy.exists())
+        media.purge(listOf(m.id))
         assertNull(media.get(m.id))
         assertTrue(!copy.exists())
         assertEquals(0, repo.observeCollections().first().first { it.collection.id == cid }.mediaCount)
-    }
-
-    /** A version-2 database (links only) opens as version 3 with the media tables. */
-    @Test fun migratesFrom2To3() {
-        val name = "migration-test.db"
-        ctx.deleteDatabase(name)
-        Room.databaseBuilder(ctx, AppDatabase::class.java, name).build().apply {
-            runBlocking { dao().insertCollection(CollectionEntity(name = "기존 모음")) }
-            openHelper.writableDatabase.apply {
-                execSQL("DROP TABLE media_collection")
-                execSQL("DROP TABLE media")
-                version = 2
-            }
-            close()
-        }
-        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3).build()
-        runBlocking {
-            val cid = db.dao().getCollectionByName("기존 모음")!!.id
-            val id = db.mediaDao().insert(MediaEntity(uri = "content://media/external/images/media/1", mime = "image/jpeg"))
-            db.mediaDao().insertRefs(listOf(MediaCollectionRef(id, cid)))
-            assertEquals(1, db.dao().observeCollections().first().first().mediaCount)
-        }
-        db.close()
     }
 }

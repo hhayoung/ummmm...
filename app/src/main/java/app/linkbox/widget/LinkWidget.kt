@@ -124,7 +124,7 @@ class LinkWidget : GlanceAppWidget() {
         }
         val titleFlow: Flow<String> = when (mode) {
             WidgetKeys.MODE_FAVORITE -> kotlinx.coroutines.flow.flowOf("즐겨찾기")
-            WidgetKeys.MODE_COLLECTION -> repo.observeCollection(collectionId ?: -1).map { it?.name ?: "삭제된 모음" }
+            WidgetKeys.MODE_COLLECTION -> repo.observeCollection(collectionId ?: -1).map { if (it?.locked == true) "잠긴 모음" else it?.name ?: "삭제된 모음" }
             else -> kotlinx.coroutines.flow.flowOf("최근 저장")
         }
         return combine(titleFlow, repo.observeLinks(query), repo.uiSettings) { title, links, ui ->

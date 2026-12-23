@@ -26,6 +26,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderCopy
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
@@ -152,11 +154,15 @@ private fun CollectionCard(c: CollectionWithCount, covers: List<String>, onClick
     val fallback = listOfNotNull(c.coverThumb?.takeIf { File(it).exists() } ?: c.coverImage)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick)) {
         Box {
-            CoverMosaic(
+            if (c.collection.locked) Box(
+                Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp)).background(cs.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.Lock, "잠긴 모음", Modifier.size(40.dp), tint = cs.primary) }
+            else CoverMosaic(
                 covers.ifEmpty { fallback },
                 Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp)),
             )
-            Box(
+            if (!c.collection.locked) Box(
                 Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(50))
                     .background(Color(0x8C000000)).padding(horizontal = 9.dp, vertical = 3.dp),
             ) { Text("${c.linkCount + c.mediaCount}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
@@ -167,7 +173,7 @@ private fun CollectionCard(c: CollectionWithCount, covers: List<String>, onClick
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp),
         )
         Text(
-            c.collection.description.ifBlank {
+            if (c.collection.locked) "잠금 모음" else c.collection.description.ifBlank {
                 listOfNotNull(
                     "링크 ${c.linkCount}개".takeIf { c.linkCount > 0 || c.mediaCount == 0 },
                     "사진 ${c.mediaCount}개".takeIf { c.mediaCount > 0 },
@@ -203,6 +209,15 @@ fun CollectionLinksScreen(
     val pickMedia = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(100)
     ) { uris -> mediaVm.addPicked(uris) }
+
+    val lockState by vm.lockState.collectAsStateWithLifecycle()
+    val auth = rememberAuth()
+    var showLock by rememberSaveable { mutableStateOf(false) }
+    val lock = lockState ?: return
+    if (lock.gated) {
+        LockGate(collection?.name ?: "잠금 모음", onUnlocked = { vm.repo.lock.unlock() }, onBack = onBack)
+        return
+    }
 
     val linkCount = links?.size
     val mediaCount = media?.size
@@ -243,6 +258,11 @@ fun CollectionLinksScreen(
                     text = { Text("이름·설명 수정") },
                     leadingIcon = { Icon(Icons.Rounded.Edit, null) },
                     onClick = { menu = false; showEdit = true },
+                )
+                DropdownMenuItem(
+                    text = { Text(if (lock.locked) "잠금 풀기" else "모음 잠그기") },
+                    leadingIcon = { Icon(if (lock.locked) Icons.Rounded.LockOpen else Icons.Rounded.Lock, null) },
+                    onClick = { menu = false; showLock = true },
                 )
                 DropdownMenuItem(
                     text = { Text("모음 삭제") },
@@ -332,10 +352,31 @@ fun CollectionLinksScreen(
             },
         )
     }
+    if (showLock) ConfirmDialog(
+        title = if (lock.locked) "잠금을 풀까요?" else "이 모음을 잠글까요?",
+        body = if (lock.locked) "안에 있는 링크와 사진이 목록, 검색, 위젯에 다시 보여요."
+        else "지문·얼굴이나 화면 잠금으로만 열려요. 안에 있는 링크와 사진은 목록, 검색, 위젯에서도 숨겨져요.\n\n" +
+            "갤러리에 있는 원본 사진은 숨겨지지 않아요.",
+        confirmText = if (lock.locked) "잠금 풀기" else "잠그기",
+        onDismiss = { showLock = false },
+        onConfirm = {
+            showLock = false
+            val turnOn = !lock.locked
+            // Asked both ways: proves the lock works before hiding things, and that only the owner opens it for good.
+            auth(if (turnOn) "모음 잠그기" else "잠금 풀기") {
+                vm.repo.lock.unlock()
+                scope.launch {
+                    vm.repo.setCollectionLocked(cid, turnOn)
+                    vm.message(if (turnOn) "잠갔어요. 앱을 나가거나 홈으로 가면 다시 잠겨요" else "잠금을 풀었어요")
+                }
+            }
+        },
+    )
     if (showDelete) {
         ConfirmDialog(
             title = "모음을 삭제할까요?",
-            body = "모음만 삭제되고 안에 있던 링크와 사진은 그대로 남아요.",
+            body = "모음만 삭제되고 안에 있던 링크와 사진은 그대로 남아요." +
+                (if (lock.locked) "\n\n잠금도 함께 없어져서 안에 있던 것들이 목록과 검색에 다시 보여요." else ""),
             confirmText = "삭제",
             onDismiss = { showDelete = false },
             onConfirm = {

@@ -71,7 +71,7 @@ class WidgetConfigActivity : ComponentActivity() {
                 item { Option(Icons.Default.Schedule, "최근 저장", "새로 저장한 링크 순서") { choose(WidgetKeys.MODE_RECENT, null) } }
                 item { Option(Icons.Default.Star, "즐겨찾기", "즐겨찾기한 링크") { choose(WidgetKeys.MODE_FAVORITE, null) } }
                 if (collections.isNotEmpty()) item { HorizontalDivider() }
-                items(collections, key = { it.collection.id }) { c ->
+                items(collections.filter { !it.collection.locked }, key = { it.collection.id }) { c ->
                     Option(Icons.Default.Folder, c.collection.name, "링크 ${c.linkCount}개") {
                         choose(WidgetKeys.MODE_COLLECTION, c.collection.id)
                     }

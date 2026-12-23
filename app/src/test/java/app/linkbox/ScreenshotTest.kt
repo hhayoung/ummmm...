@@ -43,14 +43,15 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
+/** The app filled with sample links, photos and collections, and helpers to look at it. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w412dp-h915dp-xxhdpi")
-class ScreenshotTest {
+abstract class SeededUiTest {
     @get:Rule val compose = createEmptyComposeRule()
 
-    private val ctx: Context get() = ApplicationProvider.getApplicationContext()
-    private val outDir = File(System.getProperty("user.dir"), "../screenshots").apply { mkdirs() }
+    protected val ctx: Context get() = ApplicationProvider.getApplicationContext()
+    protected val outDir = File(System.getProperty("user.dir"), "../screenshots").apply { mkdirs() }
 
     @Before fun seed() {
         runCatching { WorkManagerTestInitHelper.initializeTestWorkManager(ctx) }
@@ -193,7 +194,7 @@ class ScreenshotTest {
         }
     }
 
-    private fun ComposeTestRule.waitText(text: String, ms: Long = 10_000) {
+    protected fun ComposeTestRule.waitText(text: String, ms: Long = 10_000) {
         try {
             waitUntil(ms) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         } catch (e: Throwable) {
@@ -204,9 +205,9 @@ class ScreenshotTest {
         Thread.sleep(300); waitForIdle()
     }
 
-    private var current: ActivityScenario<*>? = null
+    protected var current: ActivityScenario<*>? = null
 
-    private fun shot(name: String) {
+    protected fun shot(name: String) {
         repeat(3) { compose.waitForIdle(); Thread.sleep(500) }
         current!!.onActivity { activity ->
             val view = activity.window.decorView
@@ -218,6 +219,9 @@ class ScreenshotTest {
         }
     }
 
+}
+
+class ScreenshotTest : SeededUiTest() {
     @Test fun mainScreens() {
         ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
             compose.waitText("제주도 3박4일")
@@ -479,6 +483,150 @@ class ScreenshotTest {
         ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
             compose.waitText("제주도 3박4일")
             shot("7_fold_unfolded")
+        }
+    }
+}
+
+// Tests that change a lot of data: one class each, so each gets its own JVM and database.
+
+class LockUiTest : SeededUiTest() {
+    /** Lock a collection, see it hidden everywhere, open it, and find it locked again after going home. */
+    @Test fun lockCollection() {
+        var asked = 0
+        var allow = true
+        app.linkbox.ui.OwnerChecks.current = object : app.linkbox.ui.OwnerCheck {
+            override fun available(context: Context) = true
+            override fun ask(activity: android.app.Activity, title: String, onResult: (Boolean) -> Unit) { asked++; onResult(allow) }
+        }
+        fun goneText(t: String) = compose.waitUntil(10_000) { compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isEmpty() }
+        ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use { sc ->
+            fun secure(): Boolean {
+                var f = 0
+                sc.onActivity { f = it.window.attributes.flags }
+                return f and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0
+            }
+            compose.waitText("제주도 3박4일")
+            compose.onNodeWithTag("nav_모음").performClick()
+            compose.waitText("여행 계획")
+            compose.onNodeWithText("여행 계획").performClick()
+            compose.waitText("사진·동영상 3")
+            compose.onNodeWithContentDescription("더보기").performClick()
+            compose.onNodeWithText("모음 잠그기").performClick()
+            compose.waitText("이 모음을 잠글까요?")
+            compose.onNodeWithText("잠그기").performClick()
+            compose.waitText("잠갔어요")
+            check(asked == 1 && secure()) { "asked $asked" }
+            compose.waitText("제주도 3박4일") // still open for the owner
+
+            allow = false
+            compose.onNodeWithContentDescription("뒤로").performClick()
+            compose.waitText("잠금 모음")
+            shot("16_locked_collections")
+            check(!secure())
+            compose.onNodeWithTag("nav_링크").performClick()
+            compose.waitText("홈카페 레시피")
+            goneText("제주도 3박4일")
+
+            compose.onNodeWithTag("nav_모음").performClick()
+            compose.waitText("여행 계획")
+            compose.onNodeWithText("여행 계획").performClick()
+            compose.waitText("지문·얼굴이나 화면 잠금으로 열 수 있어요")
+            shot("17_lock_gate")
+            goneText("제주도 3박4일")
+            allow = true
+            compose.onNodeWithText("잠금 풀기").performClick()
+            compose.waitText("제주도 3박4일")
+            check(asked == 3) { "asked $asked" }
+        }
+        // A notification or widget cannot open a locked link either.
+        allow = false
+        val id = runBlocking { ctx.repo.dao.getByUrl("https://www.youtube.com/watch?v=abc123XYZ_1")!!.id }
+        ctx.repo.lock.lock()
+        ActivityScenario.launch<HomeActivity>(Intent(ctx, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_LINK_ID, id))
+            .also { current = it }.use {
+                compose.waitText("잠금 모음에 있는 링크")
+                goneText("제주도 3박4일")
+            }
+    }
+}
+
+class TrashAndRemindersUiTest : SeededUiTest() {
+    @Test fun trashAndReminders() {
+        org.robolectric.Shadows.shadowOf(ctx as android.app.Application)
+            .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val (cafe, photo) = runBlocking {
+            ctx.repo.dao.getByUrl("https://blog.naver.com/sample/223000000001")!!.id to
+                ctx.repo.media.dao.all().first { it.tagList.contains("정산") }.id
+        }
+        runBlocking {
+            ctx.repo.media.dao.setOcr(photo, "을지로 노포식당\n김치찌개 9,000\n합계 18,000원", app.linkbox.data.MediaOcr.DONE)
+            ctx.repo.media.setReminder(photo, System.currentTimeMillis() + 3 * 86_400_000L)
+        }
+        ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
+            // Find the receipt by the text in it.
+            compose.waitText("제주도 3박4일")
+            compose.onNodeWithTag("nav_앨범").performClick()
+            compose.waitText("동영상 1개")
+            compose.onNodeWithContentDescription("검색").performClick()
+            compose.onNode(hasSetTextAction()).performTextInput("김치찌개")
+            compose.waitText("검색 결과")
+            compose.onNodeWithContentDescription("식당 영수증").performClick()
+            compose.waitText("다시 보기")
+            shot("18_viewer_actions")
+        }
+        val detail = Intent(ctx, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_LINK_ID, cafe)
+        ActivityScenario.launch<HomeActivity>(detail).also { current = it }.use {
+            compose.waitText("성수동 브런치 카페")
+            compose.onNodeWithContentDescription("다시 보기 알림").performClick()
+            compose.waitText("언제 다시 볼까요?")
+            compose.onNodeWithText("일주일 뒤").performClick()
+            compose.waitUntil(10_000) { runBlocking { ctx.repo.getLink(cafe)!!.remindAt } != null }
+            shot("19_detail_reminder")
+            compose.onNodeWithContentDescription("더보기").performClick()
+            compose.onNodeWithText("삭제").performClick()
+            compose.waitText("휴지통으로 옮길까요?")
+            compose.onNodeWithText("옮기기").performClick()
+            compose.waitUntil(10_000) { runBlocking { ctx.repo.getLink(cafe)!!.deletedAt } != null }
+
+            compose.waitText("제주도 3박4일")
+            compose.onNodeWithContentDescription("설정").performClick()
+            compose.waitText("1개 기다리는 중")
+            shot("20_settings_kept")
+            compose.onNodeWithText("다시 보기 알림").performClick()
+            compose.waitText("식당 영수증")
+            shot("21_reminders")
+            compose.onNodeWithContentDescription("뒤로").performClick()
+            compose.waitText("1개 · 지운 지")
+            compose.onNodeWithText("휴지통").performClick()
+            compose.waitText("30일 뒤 완전히 지워져요")
+            compose.onNodeWithText("성수동 브런치 카페", substring = true).performClick()
+            compose.waitText("1개 선택")
+            shot("22_trash")
+            compose.onNodeWithText("되살리기").performClick()
+            compose.waitText("휴지통이 비어 있어요")
+            check(runBlocking { ctx.repo.getLink(cafe)!!.deletedAt } == null)
+        }
+    }
+}
+
+class UndoUiTest : SeededUiTest() {
+    @Test fun undoAfterDeletingMany() {
+        ActivityScenario.launch(HomeActivity::class.java).also { current = it }.use {
+            compose.waitText("제주도 3박4일")
+            compose.onAllNodesWithText("10분 전신 홈트 루틴", substring = true)[0].performTouchInput { down(center); advanceEventTime(1200); up() }
+            compose.waitText("1개 선택")
+            compose.onNodeWithContentDescription("더보기").performClick()
+            compose.onNodeWithText("전체 선택").performClick()
+            compose.waitText("8개 선택")
+            compose.onNodeWithContentDescription("삭제").performClick()
+            compose.waitText("휴지통으로 옮길까요?")
+            compose.onNodeWithText("옮기기").performClick()
+            compose.waitText("8개를 휴지통으로 옮겼어요")
+            compose.waitText("아직 저장한 게 없어요")
+            shot("23_undo")
+            compose.onNodeWithText("되돌리기").performClick()
+            compose.waitText("제주도 3박4일")
+            check(runBlocking { ctx.repo.dao.allLinks().size } == 8)
         }
     }
 }

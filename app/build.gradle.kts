@@ -21,8 +21,10 @@ android {
         applicationId = "app.linkbox"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.7.6"
+        versionCode = 16
+        versionName = "1.8.0"
+        // Phones only (emulator CPUs would double the size of the text recognition library).
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {
@@ -55,11 +57,18 @@ android {
         compose = true
         buildConfig = true
     }
+    packaging {
+        // The app is sent around as a file: keep native libraries compressed in the APK.
+        jniLibs.useLegacyPackaging = true
+    }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         // One JVM per test class: Robolectric otherwise lets one class's database/WorkManager
         // leftovers leak into the next and the screenshot tests become flaky.
-        unitTests.all { it.forkEvery = 1 }
+        unitTests.all {
+            it.forkEvery = 1
+            it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
+        }
     }
 }
 
@@ -90,6 +99,7 @@ dependencies {
     implementation("androidx.glance:glance-material3:1.1.1")
     implementation("com.google.mlkit:genai-summarization:1.0.0-beta1")
     implementation("com.google.mlkit:genai-prompt:1.0.0")
+    implementation("com.google.mlkit:text-recognition-korean:16.0.1")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jsoup:jsoup:1.18.3")

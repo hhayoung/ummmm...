@@ -59,26 +59,48 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import app.linkbox.repo
 import app.linkbox.ui.theme.LinkBoxTheme
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class HomeActivity : ComponentActivity() {
     companion object {
         const val ACTION_SEARCH = "app.linkbox.action.SEARCH"
         const val EXTRA_LINK_ID = "linkId"
+        const val EXTRA_MEDIA_ID = "mediaId"
     }
 
-    private val pendingLink = mutableStateOf<Long?>(null)
+    /** Navigation route asked for by a notification, the widget or the share sheet. */
+    private val pendingRoute = mutableStateOf<String?>(null)
+    private var credentialResult: ((Boolean) -> Unit)? = null
+    private val credentialScreen = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { r -> credentialResult?.invoke(r.resultCode == RESULT_OK); credentialResult = null }
+
+    /** Android 10 and older: the phone's own PIN/pattern screen. */
+    internal fun confirmCredential(intent: Intent, onResult: (Boolean) -> Unit) {
+        credentialResult = onResult
+        credentialScreen.launch(intent)
+    }
     private val pendingSearch = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIntent(intent)
+        // While a locked collection is open: no screenshots, and nothing in the recent-apps preview.
+        lifecycleScope.launch {
+            repo.lock.unlocked.collect { open ->
+                val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
+                if (open) window.addFlags(secure) else window.clearFlags(secure)
+            }
+        }
         setContent {
             LinkBoxTheme {
                 AppNav(
-                    pendingLink = pendingLink.value,
-                    onPendingLinkHandled = { pendingLink.value = null },
+                    pendingRoute = pendingRoute.value,
+                    onPendingRouteHandled = { pendingRoute.value = null },
                     pendingSearch = pendingSearch.value,
                     onPendingSearchHandled = { pendingSearch.value = false },
                 )
@@ -91,26 +113,47 @@ class HomeActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        repo.lock.onReturn()
+        lifecycleScope.launch { repo.purgeOldTrash(); repo.reminders.sync() }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) repo.lock.onLeave(getSystemService(android.os.PowerManager::class.java).isInteractive)
+    }
+
     private fun handleIntent(intent: Intent?) {
         intent ?: return
-        val id = intent.getLongExtra(EXTRA_LINK_ID, -1)
-        if (id > 0) pendingLink.value = id
+        val link = intent.getLongExtra(EXTRA_LINK_ID, -1)
+        val media = intent.getLongExtra(EXTRA_MEDIA_ID, -1)
+        if (link > 0 || media > 0) lifecycleScope.launch {
+            val item: Any? = if (link > 0) repo.getLink(link)?.takeIf { it.deletedAt == null } else repo.media.get(media)?.takeIf { it.deletedAt == null }
+            when {
+                item == null -> toast(this@HomeActivity, "지웠거나 휴지통에 있는 항목이에요")
+                link > 0 -> pendingRoute.value = "link/$link"
+                // A photo in a locked collection opens from there, behind the lock.
+                else -> pendingRoute.value = "media/$media?cid=${repo.media.dao.lockedCollectionOf(media) ?: -1}&q="
+            }
+        }
         if (intent.action == ACTION_SEARCH) pendingSearch.value = true
     }
 }
 
 @Composable
 private fun AppNav(
-    pendingLink: Long?,
-    onPendingLinkHandled: () -> Unit,
+    pendingRoute: String?,
+    onPendingRouteHandled: () -> Unit,
     pendingSearch: Boolean,
     onPendingSearchHandled: () -> Unit,
 ) {
     val nav = rememberNavController()
-    LaunchedEffect(pendingLink) {
-        if (pendingLink != null) {
-            nav.navigate("link/$pendingLink") { launchSingleTop = true }
-            onPendingLinkHandled()
+    val context = LocalContext.current
+    LaunchedEffect(pendingRoute) {
+        if (pendingRoute != null) {
+            nav.navigate(pendingRoute)
+            onPendingRouteHandled()
         }
     }
     LaunchedEffect(pendingSearch) {
@@ -118,6 +161,8 @@ private fun AppNav(
     }
     NavHost(nav, startDestination = "home") {
         composable("home") {
+            // Back on the home screen: locked collections close again.
+            LaunchedEffect(Unit) { context.repo.lock.lock() }
             HomeScreen(
                 onOpenLink = { nav.navigate("link/$it") },
                 onOpenCollection = { nav.navigate("collection/$it") },
@@ -148,7 +193,21 @@ private fun AppNav(
                 navArgument("q") { type = NavType.StringType; defaultValue = "" },
             ),
         ) { MediaViewerScreen(onBack = { nav.popBackStack() }) }
-        composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
+        composable("settings") {
+            SettingsScreen(
+                onBack = { nav.popBackStack() },
+                onOpenTrash = { nav.navigate("trash") },
+                onOpenReminders = { nav.navigate("reminders") },
+            )
+        }
+        composable("trash") { TrashScreen(onBack = { nav.popBackStack() }) }
+        composable("reminders") {
+            RemindersScreen(
+                onBack = { nav.popBackStack() },
+                onOpenLink = { nav.navigate("link/$it") },
+                onOpenMedia = { id, cid -> nav.navigate("media/$id?cid=$cid&q=") },
+            )
+        }
     }
 }
 

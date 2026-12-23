@@ -13,12 +13,21 @@ import androidx.room.Update
 import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
+/** Ids of everything in a locked collection. Such items show up only inside that collection, once unlocked. */
+internal const val HIDDEN_LINKS =
+    "(SELECT hr.linkId FROM link_collection hr JOIN collections hc ON hc.id = hr.collectionId WHERE hc.locked = 1)"
+internal const val HIDDEN_MEDIA =
+    "(SELECT hr.mediaId FROM media_collection hr JOIN collections hc ON hc.id = hr.collectionId WHERE hc.locked = 1)"
+/** Not in the trash and not in a locked collection. */
+internal const val LINK_SHOWN = "links.deletedAt IS NULL AND links.id NOT IN $HIDDEN_LINKS"
+internal const val MEDIA_SHOWN = "media.deletedAt IS NULL AND media.id NOT IN $HIDDEN_MEDIA"
+
 @Dao
 interface LinkDao {
-    @RawQuery(observedEntities = [LinkEntity::class, LinkCollectionRef::class])
+    @RawQuery(observedEntities = [LinkEntity::class, LinkCollectionRef::class, CollectionEntity::class])
     fun observeLinks(query: SupportSQLiteQuery): Flow<List<LinkEntity>>
 
-    @RawQuery(observedEntities = [LinkEntity::class, LinkCollectionRef::class])
+    @RawQuery
     suspend fun queryLinks(query: SupportSQLiteQuery): List<LinkEntity>
 
     @Query("SELECT * FROM links WHERE id = :id")
@@ -33,10 +42,11 @@ interface LinkDao {
     @Query("SELECT * FROM links WHERE id IN (:ids)")
     suspend fun getLinks(ids: List<Long>): List<LinkEntity>
 
-    @Query("SELECT * FROM links ORDER BY createdAt ASC")
+    /** Everything not in the trash, locked collections included (backup). */
+    @Query("SELECT * FROM links WHERE deletedAt IS NULL ORDER BY createdAt ASC")
     suspend fun allLinks(): List<LinkEntity>
 
-    @Query("SELECT id FROM links ORDER BY lastCheckedAt ASC")
+    @Query("SELECT id FROM links WHERE deletedAt IS NULL ORDER BY lastCheckedAt ASC")
     suspend fun allIdsByCheckAge(): List<Long>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -51,36 +61,78 @@ interface LinkDao {
     @Query("UPDATE links SET favorite = :fav, updatedAt = :now WHERE id IN (:ids)")
     suspend fun setFavorite(ids: List<Long>, fav: Boolean, now: Long)
 
-    @Query("SELECT id FROM links WHERE fetchStatus = :status")
+    @Query("SELECT id FROM links WHERE fetchStatus = :status AND deletedAt IS NULL")
     suspend fun idsWithFetchStatus(status: Int): List<Long>
 
-    @Query("SELECT id FROM links")
+    @Query("SELECT id FROM links WHERE deletedAt IS NULL")
     suspend fun allIds(): List<Long>
 
-    @Query("SELECT platform, COUNT(*) AS count FROM links GROUP BY platform ORDER BY count DESC")
+    @Query("SELECT platform, COUNT(*) AS count FROM links WHERE $LINK_SHOWN GROUP BY platform ORDER BY count DESC")
     fun observePlatformCounts(): Flow<List<PlatformCount>>
 
-    @Query("SELECT tags FROM links WHERE tags != ''")
+    @Query("SELECT tags FROM links WHERE tags != '' AND $LINK_SHOWN")
     fun observeAllTags(): Flow<List<String>>
 
-    @Query("SELECT COUNT(*) FROM links")
+    @Query("SELECT COUNT(*) FROM links WHERE $LINK_SHOWN")
     fun observeCount(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM links WHERE linkStatus = ${LinkStatus.DEAD}")
+    @Query("SELECT COUNT(*) FROM links WHERE linkStatus = ${LinkStatus.DEAD} AND $LINK_SHOWN")
     fun observeDeadCount(): Flow<Int>
+
+    // ---------- trash, locked collections, reminders ----------
+
+    @Query("UPDATE links SET deletedAt = :now WHERE id IN (:ids)")
+    suspend fun trashLinks(ids: List<Long>, now: Long)
+
+    /** Back from the trash. A reminder that came due meanwhile is dropped instead of firing late. */
+    @Query("UPDATE links SET deletedAt = NULL, remindAt = CASE WHEN remindAt < :now THEN NULL ELSE remindAt END WHERE id IN (:ids)")
+    suspend fun restoreLinks(ids: List<Long>, now: Long)
+
+    @Query("SELECT * FROM links WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    fun observeTrash(): Flow<List<LinkEntity>>
+
+    @Query("SELECT id FROM links WHERE deletedAt IS NOT NULL AND deletedAt < :before")
+    suspend fun trashedBefore(before: Long): List<Long>
+
+    /** Links that sit in a locked collection. */
+    @Query("SELECT DISTINCT hr.linkId FROM link_collection hr JOIN collections hc ON hc.id = hr.collectionId WHERE hc.locked = 1")
+    fun observeHiddenIds(): Flow<List<Long>>
+
+    @Query("SELECT COUNT(*) > 0 FROM link_collection r JOIN collections c ON c.id = r.collectionId WHERE c.locked = 1 AND r.linkId = :id")
+    fun observeIsHidden(id: Long): Flow<Boolean>
+
+    @Query("UPDATE links SET remindAt = :at WHERE id = :id")
+    suspend fun setRemindAt(id: Long, at: Long?)
+
+    @Query("SELECT * FROM links WHERE remindAt IS NOT NULL AND deletedAt IS NULL ORDER BY remindAt")
+    fun observeReminders(): Flow<List<LinkEntity>>
+
+    @Query("SELECT * FROM links WHERE remindAt <= :now AND deletedAt IS NULL")
+    suspend fun dueReminders(now: Long): List<LinkEntity>
+
+    @Query("SELECT MIN(remindAt) FROM links WHERE remindAt > :now AND deletedAt IS NULL")
+    suspend fun nextReminder(now: Long): Long?
+
+    @Query("UPDATE collections SET locked = :locked WHERE id = :id")
+    suspend fun setLocked(id: Long, locked: Boolean)
+
+    @Query("SELECT COUNT(*) FROM collections WHERE locked = 1")
+    suspend fun lockedCount(): Int
 
     // ---------- collections ----------
 
     @Query(
         """
         SELECT c.*,
-          (SELECT COUNT(*) FROM link_collection r WHERE r.collectionId = c.id) AS linkCount,
-          (SELECT COUNT(*) FROM media_collection mr WHERE mr.collectionId = c.id) AS mediaCount,
+          (SELECT COUNT(*) FROM link_collection r JOIN links l ON l.id = r.linkId WHERE r.collectionId = c.id
+             AND l.deletedAt IS NULL AND (c.locked = 1 OR l.id NOT IN $HIDDEN_LINKS)) AS linkCount,
+          (SELECT COUNT(*) FROM media_collection mr JOIN media m ON m.id = mr.mediaId WHERE mr.collectionId = c.id
+             AND m.deletedAt IS NULL AND (c.locked = 1 OR m.id NOT IN $HIDDEN_MEDIA)) AS mediaCount,
           (SELECT l.imageUrl FROM link_collection r2 JOIN links l ON l.id = r2.linkId
-             WHERE r2.collectionId = c.id AND (l.imageUrl IS NOT NULL OR l.thumbPath IS NOT NULL)
+             WHERE r2.collectionId = c.id AND l.deletedAt IS NULL AND l.id NOT IN $HIDDEN_LINKS AND (l.imageUrl IS NOT NULL OR l.thumbPath IS NOT NULL)
              ORDER BY r2.addedAt DESC LIMIT 1) AS coverImage,
           (SELECT l.thumbPath FROM link_collection r3 JOIN links l ON l.id = r3.linkId
-             WHERE r3.collectionId = c.id AND (l.imageUrl IS NOT NULL OR l.thumbPath IS NOT NULL)
+             WHERE r3.collectionId = c.id AND l.deletedAt IS NULL AND l.id NOT IN $HIDDEN_LINKS AND (l.imageUrl IS NOT NULL OR l.thumbPath IS NOT NULL)
              ORDER BY r3.addedAt DESC LIMIT 1) AS coverThumb
         FROM collections c ORDER BY c.name COLLATE NOCASE
         """
@@ -90,9 +142,10 @@ interface LinkDao {
     @Query(
         "SELECT r.collectionId AS collectionId, l.thumbPath AS thumbPath, l.imageUrl AS imageUrl, r.addedAt AS addedAt " +
             "FROM link_collection r JOIN links l ON l.id = r.linkId " +
-            "WHERE l.thumbPath IS NOT NULL OR l.imageUrl IS NOT NULL " +
+            "WHERE (l.thumbPath IS NOT NULL OR l.imageUrl IS NOT NULL) AND l.deletedAt IS NULL AND l.id NOT IN $HIDDEN_LINKS " +
             "UNION ALL SELECT mr.collectionId, m.thumbPath, NULL, mr.addedAt " +
             "FROM media_collection mr JOIN media m ON m.id = mr.mediaId WHERE m.thumbPath IS NOT NULL " +
+            "AND m.deletedAt IS NULL AND m.id NOT IN $HIDDEN_MEDIA " +
             "ORDER BY addedAt DESC"
     )
     fun observeCoverRows(): Flow<List<CoverRow>>
@@ -132,7 +185,7 @@ interface LinkDao {
 
     @Query(
         "SELECT l.* FROM links l JOIN link_collection r ON r.linkId = l.id " +
-            "WHERE r.collectionId = :collectionId ORDER BY r.addedAt DESC"
+            "WHERE r.collectionId = :collectionId AND l.deletedAt IS NULL ORDER BY r.addedAt DESC"
     )
     suspend fun linksInCollection(collectionId: Long): List<LinkEntity>
 
@@ -148,7 +201,7 @@ interface LinkDao {
         LinkEntity::class, CollectionEntity::class, LinkCollectionRef::class,
         MediaEntity::class, MediaCollectionRef::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -158,12 +211,25 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "linkbox.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
 
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE links ADD COLUMN thumbAspect REAL NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** Trash, reminders, text in photos, locked collections. */
+        val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE links ADD COLUMN deletedAt INTEGER")
+                db.execSQL("ALTER TABLE links ADD COLUMN remindAt INTEGER")
+                db.execSQL("ALTER TABLE media ADD COLUMN deletedAt INTEGER")
+                db.execSQL("ALTER TABLE media ADD COLUMN remindAt INTEGER")
+                db.execSQL("ALTER TABLE media ADD COLUMN ocrText TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE media ADD COLUMN ocrStatus INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE collections ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
             }
         }
 

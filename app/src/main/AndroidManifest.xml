@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -10,6 +11,11 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <!-- 다시 보기 알림 (asked for only when the first reminder is set) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 잠금 모음: the system shows the fingerprint/face prompt; the app only learns yes or no -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!-- This icon is what share sheets and the widget picker show; it is fixed at build time.
          The home screen icon comes from the aliases below and follows the user's color. -->
@@ -169,6 +175,21 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/link_widget_info" />
         </receiver>
+
+        <receiver
+            android:name=".work.ReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- ML Kit reports usage statistics to Google through this service. Nothing in the photos is
+             in them, but this app promises to keep to itself, so the upload is removed. -->
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            tools:node="remove" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

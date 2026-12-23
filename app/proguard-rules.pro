@@ -16,3 +16,7 @@
 -keep class com.google.mlkit.genai.** { *; }
 -keep class com.google.android.gms.internal.mlkit_genai_** { *; }
 -dontwarn com.google.mlkit.genai.**
+# ML Kit text recognition is partly called from native code.
+-keep class com.google.mlkit.vision.text.** { *; }
+-keep class com.google.android.libraries.vision.visionkit.** { *; }
+-dontwarn com.google.mlkit.vision.text.**

@@ -34,6 +34,9 @@ import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
@@ -83,16 +86,29 @@ private val Scrim = Color(0x99000000)
 fun MediaViewerScreen(onBack: () -> Unit, vm: MediaViewerViewModel = viewModel()) {
     val context = LocalContext.current
     val items by vm.items.collectAsStateWithLifecycle()
+    val lockState by vm.lockState.collectAsStateWithLifecycle()
+    if (lockState?.gated == true) {
+        LockGate("잠금 모음에 있는 사진", onUnlocked = { vm.repo.lock.unlock() }, onBack = onBack)
+        return
+    }
     val list = items ?: return
-    if (list.isEmpty()) { LaunchedEffect(Unit) { onBack() }; return }
+    // The photo to open is gone or hidden: never show a different one instead.
+    val missing = rememberSaveable { list.none { it.id == vm.startId } }
+    if (list.isEmpty() || missing) { LaunchedEffect(Unit) { onBack() }; return }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(Unit) {
+        vm.trashed.collect { ids ->
+            if (snackbar.askUndo(ids.size)) vm.restore(ids)
+        }
+    }
 
     val start = remember { list.indexOfFirst { it.id == vm.startId }.coerceAtLeast(0) }
     val pager = rememberPagerState(initialPage = start) { list.size }
     var chrome by rememberSaveable { mutableStateOf(true) }
     var showInfo by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var pickReminder by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val failed = remember { mutableStateMapOf<Long, Boolean>() }
     val current = list[pager.currentPage.coerceIn(0, list.lastIndex)]
@@ -175,7 +191,7 @@ fun MediaViewerScreen(onBack: () -> Unit, vm: MediaViewerViewModel = viewModel()
                             onClick = { menu = false; vm.redescribe(current.id) },
                         )
                         DropdownMenuItem(
-                            text = { Text("어디있더라에서 빼기") },
+                            text = { Text("휴지통으로 옮기기") },
                             leadingIcon = { Icon(Icons.Rounded.Delete, null) },
                             onClick = { menu = false; confirmDelete = true },
                         )
@@ -198,9 +214,12 @@ fun MediaViewerScreen(onBack: () -> Unit, vm: MediaViewerViewModel = viewModel()
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
                     BarAction(Icons.Rounded.Share, "공유") { shareMedia(context, listOf(current)) }
-                    BarAction(Icons.AutoMirrored.Rounded.OpenInNew, if (current.isVideo) "재생" else "갤러리에서 열기") {
+                    BarAction(Icons.AutoMirrored.Rounded.OpenInNew, if (current.isVideo) "재생" else "갤러리") {
                         openInGallery(context, current)
                     }
+                    BarAction(
+                        if (current.remindAt != null) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone, "다시 보기",
+                    ) { pickReminder = true }
                     BarAction(Icons.Rounded.Info, "정보·메모") { showInfo = true }
                 }
             }
@@ -212,11 +231,16 @@ fun MediaViewerScreen(onBack: () -> Unit, vm: MediaViewerViewModel = viewModel()
 
     if (showInfo) MediaInfoSheet(current, vm, onDismiss = { showInfo = false })
     if (confirmDelete) ConfirmDialog(
-        title = "어디있더라에서 뺄까요?",
-        body = "갤러리에 있는 원본은 지워지지 않아요.",
-        confirmText = "빼기",
+        title = "휴지통으로 옮길까요?",
+        body = "30일 안에는 되살릴 수 있어요. 갤러리에 있는 원본은 지워지지 않아요.",
+        confirmText = "옮기기",
         onDismiss = { confirmDelete = false },
         onConfirm = { confirmDelete = false; vm.delete(current.id) },
+    )
+    if (pickReminder) ReminderDialog(
+        current = current.remindAt,
+        onDismiss = { pickReminder = false },
+        onPick = { pickReminder = false; vm.setReminder(current.id, it) },
     )
 }
 
@@ -246,6 +270,7 @@ private fun MediaInfoSheet(m: MediaEntity, vm: MediaViewerViewModel, onDismiss: 
     val cs = MaterialTheme.colorScheme
     val collections by vm.collections.collectAsStateWithLifecycle()
     val memberIds by remember(m.id) { vm.observeCollectionIds(m.id) }.collectAsStateWithLifecycle(emptyList())
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var editMemo by remember { mutableStateOf(false) }
     var addTag by remember { mutableStateOf(false) }
     var pickCollections by remember { mutableStateOf(false) }
@@ -273,6 +298,39 @@ private fun MediaInfoSheet(m: MediaEntity, vm: MediaViewerViewModel, onDismiss: 
                 fontSize = 14.sp, lineHeight = 20.sp,
                 color = if (m.aiDescription.isNotBlank()) cs.onSurface else cs.onSurfaceVariant,
             )
+
+            m.remindAt?.let { at ->
+                Spacer(Modifier.height(18.dp))
+                SheetLabel("다시 보기 알림", Icons.Rounded.NotificationsActive)
+                ReminderChip(at, onClick = null, onClear = { vm.setReminder(m.id, null) })
+            }
+
+            if (!m.isVideo) {
+                Spacer(Modifier.height(18.dp))
+                SheetLabel("사진 속 글자", Icons.Rounded.TextFields)
+                if (m.ocrText.isNotBlank()) {
+                    var whole by remember(m.id) { mutableStateOf(false) }
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(
+                            m.ocrText, fontSize = 14.sp, lineHeight = 20.sp, color = cs.onSurface,
+                            maxLines = if (whole) Int.MAX_VALUE else 5,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MintChip("글자 복사") { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.ocrText)) }
+                        if (m.ocrText.count { it == '\n' } >= 5 || m.ocrText.length > 150) MintChip(if (whole) "접기" else "모두 보기") { whole = !whole }
+                    }
+                } else Text(
+                    when (m.ocrStatus) {
+                        app.linkbox.data.MediaOcr.PENDING -> "글자를 읽는 중이에요…"
+                        app.linkbox.data.MediaOcr.FAILED -> "글자를 읽지 못했어요."
+                        else -> "글자가 없는 사진이에요."
+                    },
+                    fontSize = 14.sp, color = cs.onSurfaceVariant,
+                )
+            }
 
             Spacer(Modifier.height(18.dp))
             SheetLabel("메모")

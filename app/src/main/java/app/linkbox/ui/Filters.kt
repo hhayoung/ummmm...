@@ -176,7 +176,7 @@ fun collectionPickItems(
     collections: List<CollectionWithCount>,
     covers: Map<Long, List<String>>,
     count: (CollectionWithCount) -> Int,
-): List<PickItem> = collections.filter { count(it) > 0 }.map { c ->
+): List<PickItem> = collections.filter { count(it) > 0 && !it.collection.locked }.map { c ->
     val cover = covers[c.collection.id]?.firstOrNull()
     PickItem(c.collection.id.toString(), c.collection.name, count(c), cover?.let { if (it.startsWith("/")) File(it) else it })
 }

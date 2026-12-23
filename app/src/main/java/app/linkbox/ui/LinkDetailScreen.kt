@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
@@ -107,6 +108,12 @@ fun LinkDetailScreen(
     var menu by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    val gated by vm.gated.collectAsStateWithLifecycle()
+    var pickReminder by rememberSaveable { mutableStateOf(false) }
+    if (gated != false) {
+        if (gated == true) LockGate("잠금 모음에 있는 링크", onUnlocked = { vm.repo.lock.unlock() }, onBack = onBack)
+        return
+    }
     val cs = MaterialTheme.colorScheme
 
     Scaffold(
@@ -220,9 +227,18 @@ fun LinkDetailScreen(
                             Text("${l.platformEnum.shortLabel}에서 열기", fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                         RoundIconButton(Icons.Rounded.FolderCopy, "모음", { pickCollections = true }, size = 50.dp)
+                        RoundIconButton(
+                            Icons.Rounded.NotificationsNone, "다시 보기 알림", { pickReminder = true },
+                            active = l.remindAt != null, size = 50.dp,
+                        )
                         if (l.fetchStatus == FetchStatus.FAILED) {
                             RoundIconButton(Icons.Rounded.Refresh, "다시 분석", vm::refetch, size = 50.dp)
                         }
+                    }
+
+                    l.remindAt?.let { at ->
+                        Spacer(Modifier.height(12.dp))
+                        ReminderChip(at, onClick = { pickReminder = true }, onClear = { vm.setReminder(null) })
                     }
 
                     // ---- summary
@@ -396,12 +412,17 @@ fun LinkDetailScreen(
         collections = collections,
         initial = memberIds.toSet(),
         onDismiss = { pickCollections = false },
-        onConfirm = { ids, newName -> pickCollections = false; vm.setCollections(ids, newName) },
+        onConfirm = { ids, newName -> pickCollections = false; vm.setCollections(ids, newName, onHidden = onBack) },
     )
     if (confirmDelete) ConfirmDialog(
-        title = "삭제할까요?", body = "이 링크를 삭제합니다. 되돌릴 수 없어요.", confirmText = "삭제",
+        title = "휴지통으로 옮길까요?", body = "30일 안에는 설정 → 휴지통에서 되살릴 수 있어요.", confirmText = "옮기기",
         onDismiss = { confirmDelete = false },
-        onConfirm = { confirmDelete = false; vm.delete(onBack) },
+        onConfirm = { confirmDelete = false; vm.delete { toast(context, "휴지통으로 옮겼어요"); onBack() } },
+    )
+    if (pickReminder) ReminderDialog(
+        current = l.remindAt,
+        onDismiss = { pickReminder = false },
+        onPick = { pickReminder = false; vm.setReminder(it) },
     )
 }
 

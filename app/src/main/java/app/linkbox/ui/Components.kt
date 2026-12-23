@@ -77,6 +77,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -501,6 +502,13 @@ fun EmptyState(title: String, body: String, modifier: Modifier = Modifier, icon:
     }
 }
 
+/** "휴지통으로 옮겼어요 [되돌리기]". True when the user wants them back. */
+suspend fun androidx.compose.material3.SnackbarHostState.askUndo(count: Int): Boolean {
+    currentSnackbarData?.dismiss()
+    return showSnackbar("${count}개를 휴지통으로 옮겼어요", "되돌리기", duration = androidx.compose.material3.SnackbarDuration.Long) ==
+        androidx.compose.material3.SnackbarResult.ActionPerformed
+}
+
 // ------------------------------------------------------------------ dialogs
 
 @Composable
@@ -592,7 +600,10 @@ fun CollectionPickerDialog(
                         ) {
                             Checkbox(checked = id in selected, onCheckedChange = null, modifier = Modifier.padding(8.dp))
                             Text(c.collection.name, modifier = Modifier.weight(1f))
-                            Text(
+                            if (c.collection.locked) Icon(
+                                Icons.Rounded.Lock, "잠금 모음", Modifier.padding(end = 8.dp).size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ) else Text(
                                 "${c.linkCount + c.mediaCount}", style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(end = 8.dp),

@@ -96,6 +96,11 @@ fun MediaScreen(
     var showTagInput by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(it) } }
+    LaunchedEffect(Unit) {
+        vm.trashed.collect { ids ->
+            if (snackbar.askUndo(ids.size)) vm.restore(ids)
+        }
+    }
     LaunchedEffect(searchOpen) { if (searchOpen) runCatching { searchFocus.requestFocus() } }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
 
@@ -149,7 +154,7 @@ fun MediaScreen(
                     focus = searchFocus,
                     onClose = { vm.setText(""); focusManager.clearFocus(); onSearchOpenChange(false) },
                     onDone = { focusManager.clearFocus() },
-                    placeholder = "그 사진 뭐였지? 바다·강아지·8월·#태그",
+                    placeholder = "바다·8월·#태그·사진 속 글자",
                 )
                 else -> Row(
                     Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
@@ -268,9 +273,9 @@ fun MediaScreen(
         onConfirm = { text, _ -> showTagInput = false; vm.addTagsToSelected(text) },
     )
     if (showDelete) ConfirmDialog(
-        title = "어디있더라에서 뺄까요?",
-        body = "선택한 ${selection.size}개를 어디있더라에서 뺍니다.\n갤러리에 있는 원본 사진·동영상은 지워지지 않아요.",
-        confirmText = "빼기",
+        title = "휴지통으로 옮길까요?",
+        body = "선택한 ${selection.size}개를 어디있더라 휴지통으로 옮겨요. 30일 안에는 되살릴 수 있어요.\n갤러리에 있는 원본 사진·동영상은 지워지지 않아요.",
+        confirmText = "옮기기",
         onDismiss = { showDelete = false },
         onConfirm = { showDelete = false; vm.deleteSelected() },
     )

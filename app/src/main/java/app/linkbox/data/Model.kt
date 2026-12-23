@@ -96,6 +96,10 @@ data class LinkEntity(
     val fetchStatus: Int = FetchStatus.PENDING,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = createdAt,
+    /** Moved to the trash at this time; null = not in the trash. */
+    val deletedAt: Long? = null,
+    /** "다시 보기" reminder. */
+    val remindAt: Long? = null,
 ) {
     val tagList: List<String> get() = Tags.parse(tags)
     val platformEnum: Platform get() = Platform.of(platform)
@@ -114,6 +118,8 @@ data class CollectionEntity(
     val name: String,
     val description: String = "",
     val createdAt: Long = System.currentTimeMillis(),
+    /** Opens only after fingerprint/face/PIN; its items are hidden everywhere else. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val locked: Boolean = false,
 )
 
 @Entity(
@@ -171,9 +177,12 @@ data class LinkQuery(
     val sort: SortOrder = SortOrder.NEWEST,
     /** Any of these tags (태그 ▾ filter). */
     val tags: List<String> = emptyList(),
+    /** Only for an unlocked locked collection's own screen. */
+    val includeLocked: Boolean = false,
 ) {
     fun toSql(): SimpleSQLiteQuery {
-        val where = mutableListOf<String>()
+        val where = mutableListOf("l.deletedAt IS NULL")
+        if (!includeLocked) where += "l.id NOT IN $HIDDEN_LINKS"
         val args = mutableListOf<Any>()
         val sb = StringBuilder("SELECT l.* FROM links l")
         if (collectionId != null) {

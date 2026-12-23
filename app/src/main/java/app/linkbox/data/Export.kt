@@ -25,6 +25,8 @@ data class LinkBoxFile(
 data class ExportCollection(
     val name: String,
     val description: String = "",
+    /** Backup only. */
+    val locked: Boolean = false,
 )
 
 @Serializable
@@ -36,6 +38,8 @@ data class ExportLink(
     val siteName: String = "",
     val author: String = "",
     val platform: String = Platform.WEB.name,
+    /** Backup only. */
+    val remindAt: Long? = null,
     val tags: List<String> = emptyList(),
     val keywords: String = "",
     val summary: String = "",
@@ -54,6 +58,7 @@ data class ExportMedia(
     val mime: String = "",
     val displayName: String = "",
     val takenAt: Long = 0,
+    val remindAt: Long? = null,
     val memo: String = "",
     val tags: List<String> = emptyList(),
     val aiDescription: String = "",

@@ -12,6 +12,9 @@ import app.linkbox.data.MediaEntity
 import app.linkbox.data.MediaKind
 import app.linkbox.data.MediaQuery
 import app.linkbox.data.Tags
+import app.linkbox.data.PlatformCount
+import app.linkbox.data.reminderTitle
+import app.linkbox.data.tagCounts
 import app.linkbox.data.Platform
 import app.linkbox.data.SortOrder
 import app.linkbox.fetch.AiStatus
@@ -21,13 +24,31 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** What a screen may show of one collection: [gated] = locked and not opened yet. */
+data class LockState(val locked: Boolean = false, val unlocked: Boolean = false) {
+    val gated get() = locked && !unlocked
+}
+
+private fun app.linkbox.data.LinkRepository.lockState(collectionId: Long?): Flow<LockState> =
+    if (collectionId == null) flowOf(LockState())
+    else combine(observeCollection(collectionId), lock.unlocked) { c, u -> LockState(c?.locked == true, u) }
+
+/** Which of [ids] are locked collections: things put there disappear from every other screen. */
+private suspend fun app.linkbox.data.LinkRepository.anyLocked(ids: Collection<Long>): Boolean =
+    ids.any { getCollection(it)?.locked == true }
+
+private const val MOVED_TO_LOCKED = "잠금 모음에 넣었어요. 이제 그 모음에서만 보여요"
 
 /** Link list for home (no "id" argument) or for one collection (nav argument "id"). */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -38,10 +59,25 @@ class LinksViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
     private val _query = MutableStateFlow(LinkQuery(collectionId = collectionId))
     val query: StateFlow<LinkQuery> = _query.asStateFlow()
 
-    val links: StateFlow<List<LinkEntity>?> = _query.flatMapLatest { repo.observeLinks(it) }
+    /** null until known. */
+    val lockState: StateFlow<LockState?> = repo.lockState(collectionId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val platformCounts = repo.observePlatformCounts()
+    val links: StateFlow<List<LinkEntity>?> = combine(_query, repo.lockState(collectionId)) { q, l ->
+        if (l.gated) null else q.copy(includeLocked = l.locked)
+    }.flatMapLatest { if (it == null) flowOf(null) else repo.observeLinks(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Inside a locked collection the filters come from its own links; elsewhere from all visible ones. */
+    private fun <T> filterSource(everywhere: Flow<T>, inside: (List<LinkEntity>) -> T): Flow<T> =
+        repo.lockState(collectionId).flatMapLatest { l ->
+            if (l.locked && l.unlocked) repo.observeLinks(LinkQuery(collectionId = collectionId, includeLocked = true)).map(inside)
+            else everywhere
+        }
+
+    val platformCounts = filterSource(repo.observePlatformCounts()) { list ->
+        list.groupingBy { it.platform }.eachCount().map { PlatformCount(it.key, it.value) }.sortedByDescending { it.count }
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val collections = repo.observeCollections()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -49,7 +85,7 @@ class LinksViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val deadCount = repo.observeDeadCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
-    val tagCounts = repo.observeTagCounts()
+    val tagCounts = filterSource(repo.observeTagCounts()) { list -> tagCounts(list.map { it.tags }) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val covers = repo.observeCollectionCovers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
@@ -62,6 +98,10 @@ class LinksViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
 
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
+    private val _trashed = Channel<List<Long>>(Channel.BUFFERED)
+    /** Just moved to the trash; the screen offers "되돌리기". */
+    val trashed = _trashed.receiveAsFlow()
+    fun restore(ids: List<Long>) = viewModelScope.launch { repo.restore(ids) }
 
     fun setText(t: String) = _query.update { it.copy(text = t) }
     fun setPlatform(p: Platform?) = _query.update { it.copy(platform = p) }
@@ -85,7 +125,7 @@ class LinksViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
     private fun selected() = _selection.value.toList()
 
     fun deleteSelected() = viewModelScope.launch {
-        val ids = selected(); repo.delete(ids); clearSelection(); _messages.send("${ids.size}개 삭제했어요")
+        val ids = selected(); repo.delete(ids); clearSelection(); _trashed.send(ids)
     }
 
     fun favoriteSelected(fav: Boolean) = viewModelScope.launch {
@@ -98,7 +138,7 @@ class LinksViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
         val links = selected()
         repo.addToCollections(links, all)
         clearSelection()
-        if (all.isNotEmpty()) _messages.send("${links.size}개 링크를 모음에 추가했어요")
+        if (all.isNotEmpty()) _messages.send(if (repo.anyLocked(all)) MOVED_TO_LOCKED else "${links.size}개 링크를 모음에 추가했어요")
     }
 
     fun addTagsToSelected(input: String) = viewModelScope.launch {
@@ -126,6 +166,8 @@ class LinksViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
         val newCount = results.count { !it.existed }
         _messages.send(
             when {
+                results.size == 1 && results[0].hidden -> "잠금 모음에 있는 링크예요"
+                results.size == 1 && results[0].restored -> "휴지통에 있던 링크를 되살렸어요"
                 results.size == 1 && newCount == 0 -> "이미 저장된 링크예요"
                 results.size == 1 -> "저장했어요. 분석 중…"
                 else -> "${results.size}개 중 새 링크 ${newCount}개를 저장했어요"
@@ -142,6 +184,16 @@ class LinkDetailViewModel(app: Application, handle: SavedStateHandle) : AndroidV
     val id: Long = handle.get<Long>("id") ?: -1
 
     val link = repo.observeLink(id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    /** Set while the link is being moved into a locked collection and this screen is about to close. */
+    private val leaving = MutableStateFlow(false)
+    /** In a locked collection that is not open. null until known. */
+    val gated: StateFlow<Boolean?> = combine(repo.dao.observeIsHidden(id), repo.lock.unlocked, leaving) { hidden, open, leave ->
+        hidden && !open && !leave
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    fun setReminder(at: Long?) = viewModelScope.launch {
+        repo.setReminder(id, at)
+        _messages.send(if (at == null) "알림을 지웠어요" else "${formatReminder(at)}에 알려 드릴게요")
+    }
     val collections = repo.observeCollections()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val memberIds = repo.observeCollectionIdsForLink(id)
@@ -167,10 +219,14 @@ class LinkDetailViewModel(app: Application, handle: SavedStateHandle) : AndroidV
     fun refetch() = viewModelScope.launch { repo.refetch(id); _messages.send("다시 분석해요") }
     fun delete(onDone: () -> Unit) = viewModelScope.launch { repo.delete(listOf(id)); onDone() }
 
-    fun setCollections(ids: Set<Long>, newName: String?) = viewModelScope.launch {
+    fun setCollections(ids: Set<Long>, newName: String?, onHidden: () -> Unit) = viewModelScope.launch {
         val all = ids.toMutableSet()
         if (newName != null) repo.createCollection(newName).takeIf { it > 0 }?.let { all += it }
+        // Moving it into a locked collection hides it here too.
+        val hides = !repo.lock.unlocked.value && repo.anyLocked(all)
+        if (hides) leaving.value = true
         repo.setLinkCollections(id, all)
+        if (hides) { toast(getApplication(), MOVED_TO_LOCKED); onHidden() }
     }
 
     fun resummarize() = viewModelScope.launch {
@@ -223,6 +279,16 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
+
+    val trashCount = combine(repo.dao.observeTrash(), repo.media.dao.observeTrash()) { a, b -> a.size + b.size }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    val reminderCount = combine(repo.dao.observeReminders(), repo.media.dao.observeReminders()) { a, b -> a.size + b.size }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    /** Photos whose text has not been read yet. */
+    val ocrLeft = repo.media.dao.observeOcrLeft().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    fun rereadText() = viewModelScope.launch {
+        repo.media.rereadAllText(); _messages.send("사진 속 글자를 처음부터 다시 읽어요")
+    }
 
     private val _iconFollows = MutableStateFlow(repo.prefs.iconFollowsAccent)
     val iconFollows: StateFlow<Boolean> = _iconFollows.asStateFlow()
@@ -281,13 +347,19 @@ class MediaViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
     private val _query = MutableStateFlow(MediaQuery(collectionId = collectionId))
     val query: StateFlow<MediaQuery> = _query.asStateFlow()
 
-    val items: StateFlow<List<MediaEntity>?> = _query.flatMapLatest { media.observe(it) }
+    val items: StateFlow<List<MediaEntity>?> = combine(_query, repo.lockState(collectionId)) { q, l ->
+        if (l.gated) null else q.copy(includeLocked = l.locked)
+    }.flatMapLatest { if (it == null) flowOf(null) else media.observe(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val collections = repo.observeCollections()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val tags = media.observeTags()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val tagCounts = media.observeTagCounts()
+    val tagCounts = repo.lockState(collectionId).flatMapLatest { l ->
+        if (l.locked && l.unlocked) media.observe(MediaQuery(collectionId = collectionId, includeLocked = true))
+            .map { list -> tagCounts(list.map { it.tags }) }
+        else media.observeTagCounts()
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val covers = repo.observeCollectionCovers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
@@ -301,6 +373,10 @@ class MediaViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
 
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
+    private val _trashed = Channel<List<Long>>(Channel.BUFFERED)
+    /** Just moved to the trash; the screen offers "되돌리기". */
+    val trashed = _trashed.receiveAsFlow()
+    fun restore(ids: List<Long>) = viewModelScope.launch { media.restore(ids) }
 
     fun setText(t: String) = _query.update { it.copy(text = t) }
     fun searchTag(tag: String) = _query.update { it.copy(text = "#$tag") }
@@ -318,6 +394,7 @@ class MediaViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
     fun refresh() = viewModelScope.launch {
         _access.value = media.access()
         media.refreshMissing()
+        media.retryThumbOcr()
     }
 
     fun toggleSelect(id: Long) = _selection.update { if (id in it) it - id else it + id }
@@ -327,8 +404,7 @@ class MediaViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
     private fun selected() = _selection.value.toList()
 
     fun deleteSelected() = viewModelScope.launch {
-        val ids = selected(); media.delete(ids); clearSelection()
-        _messages.send("${ids.size}개를 어디있더라에서 뺐어요 (갤러리 원본은 그대로예요)")
+        val ids = selected(); media.delete(ids); clearSelection(); _trashed.send(ids)
     }
 
     fun addSelectedToCollections(ids: Set<Long>, newName: String?) = viewModelScope.launch {
@@ -337,7 +413,7 @@ class MediaViewModel(app: Application, handle: SavedStateHandle) : AndroidViewMo
         val sel = selected()
         media.addToCollections(sel, all)
         clearSelection()
-        if (all.isNotEmpty()) _messages.send("${sel.size}개를 모음에 넣었어요")
+        if (all.isNotEmpty()) _messages.send(if (repo.anyLocked(all)) MOVED_TO_LOCKED else "${sel.size}개를 모음에 넣었어요")
     }
 
     fun addTagsToSelected(input: String) = viewModelScope.launch {
@@ -385,8 +461,13 @@ class MediaViewerViewModel(app: Application, handle: SavedStateHandle) : Android
     private val cid: Long = handle.get<Long>("cid") ?: -1
     private val q: String = handle.get<String>("q").orEmpty()
 
-    val items: StateFlow<List<MediaEntity>?> =
-        media.observe(MediaQuery(text = q, collectionId = cid.takeIf { it > 0 }))
+    val lockState: StateFlow<LockState?> = repo.lockState(cid.takeIf { it > 0 })
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val items: StateFlow<List<MediaEntity>?> = repo.lockState(cid.takeIf { it > 0 }).flatMapLatest { l ->
+        if (l.gated) flowOf(null)
+        else media.observe(MediaQuery(text = q, collectionId = cid.takeIf { it > 0 }, includeLocked = l.locked))
+    }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val collections = repo.observeCollections()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -402,12 +483,20 @@ class MediaViewerViewModel(app: Application, handle: SavedStateHandle) : Android
     fun setTags(id: Long, t: List<String>) = viewModelScope.launch { media.setTags(id, t) }
     fun redescribe(id: Long) = viewModelScope.launch { media.redescribe(listOf(id)); _messages.send("AI 설명을 다시 만들어요") }
     fun delete(id: Long) = viewModelScope.launch {
-        media.delete(listOf(id)); _messages.send("어디있더라에서 뺐어요 (갤러리 원본은 그대로예요)")
+        media.delete(listOf(id)); _trashed.send(listOf(id))
+    }
+    private val _trashed = Channel<List<Long>>(Channel.BUFFERED)
+    val trashed = _trashed.receiveAsFlow()
+    fun restore(ids: List<Long>) = viewModelScope.launch { media.restore(ids) }
+    fun setReminder(id: Long, at: Long?) = viewModelScope.launch {
+        media.setReminder(id, at)
+        _messages.send(if (at == null) "알림을 지웠어요" else "${formatReminder(at)}에 알려 드릴게요")
     }
     fun setCollections(id: Long, ids: Set<Long>, newName: String?) = viewModelScope.launch {
         val all = ids.toMutableSet()
         if (newName != null) repo.createCollection(newName).takeIf { it > 0 }?.let { all += it }
         media.setCollections(id, all)
+        if (repo.anyLocked(all) && cid <= 0) toast(getApplication(), MOVED_TO_LOCKED)
     }
     fun markChecked(id: Long) = viewModelScope.launch {
         val m = media.get(id) ?: return@launch
@@ -415,4 +504,73 @@ class MediaViewerViewModel(app: Application, handle: SavedStateHandle) : Android
         if (exists == m.missing) media.update(m.copy(missing = !exists))
     }
     fun message(m: String) = viewModelScope.launch { _messages.send(m) }
+}
+
+/** One row of the trash or of the reminder list. [hidden]: it belongs to a locked collection. */
+data class KeptItem(
+    val isLink: Boolean,
+    val id: Long,
+    val title: String,
+    val thumb: Any?,
+    val isVideo: Boolean,
+    /** Deleted at, or reminder time. */
+    val at: Long,
+    val hidden: Boolean,
+    val copied: Boolean = false,
+) {
+    val key get() = (if (isLink) "l" else "m") + id
+}
+
+private fun LinkEntity.kept(at: Long, hidden: Set<Long>) =
+    KeptItem(true, id, displayTitle, imageModel(), false, at, id in hidden)
+private fun MediaEntity.kept(at: Long, title: String, hidden: Set<Long>) =
+    KeptItem(false, id, title, thumbModel(), isVideo, at, id in hidden, copied)
+
+class TrashViewModel(app: Application) : AndroidViewModel(app) {
+    val repo = app.repo
+    val unlocked = repo.lock.unlocked
+    val items: StateFlow<List<KeptItem>?> = combine(
+        repo.dao.observeTrash(), repo.media.dao.observeTrash(), repo.dao.observeHiddenIds(), repo.media.dao.observeHiddenIds(),
+    ) { links, media, hl, hm ->
+        val hiddenLinks = hl.toSet(); val hiddenMedia = hm.toSet()
+        (links.map { it.kept(it.deletedAt ?: 0, hiddenLinks) } +
+            media.map { it.kept(it.deletedAt ?: 0, it.memo.lineSequence().firstOrNull { l -> l.isNotBlank() }
+                ?: it.displayName.ifBlank { if (it.isVideo) "동영상" else "사진" }, hiddenMedia) })
+            .sortedByDescending { it.at }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val _messages = Channel<String>(Channel.BUFFERED)
+    val messages = _messages.receiveAsFlow()
+
+    init { viewModelScope.launch { repo.purgeOldTrash() } }
+
+    fun restore(items: List<KeptItem>) = viewModelScope.launch {
+        repo.restore(items.filter { it.isLink }.map { it.id })
+        repo.media.restore(items.filter { !it.isLink }.map { it.id })
+        _messages.send("${items.size}개를 되살렸어요")
+    }
+
+    fun purge(items: List<KeptItem>) = viewModelScope.launch {
+        repo.purge(items.filter { it.isLink }.map { it.id })
+        repo.media.purge(items.filter { !it.isLink }.map { it.id })
+        _messages.send("${items.size}개를 완전히 지웠어요")
+    }
+}
+
+class RemindersViewModel(app: Application) : AndroidViewModel(app) {
+    val repo = app.repo
+    val items: StateFlow<List<KeptItem>?> = combine(
+        repo.dao.observeReminders(), repo.media.dao.observeReminders(), repo.dao.observeHiddenIds(), repo.media.dao.observeHiddenIds(),
+    ) { links, media, hl, hm ->
+        val hiddenLinks = hl.toSet(); val hiddenMedia = hm.toSet()
+        (links.map { it.kept(it.remindAt ?: 0, hiddenLinks) } +
+            media.map { it.kept(it.remindAt ?: 0, it.reminderTitle(), hiddenMedia) }).sortedBy { it.at }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun set(item: KeptItem, at: Long?) = viewModelScope.launch {
+        if (item.isLink) repo.setReminder(item.id, at) else repo.media.setReminder(item.id, at)
+    }
+
+    /** The collection to open a photo from: its locked collection, or -1 for the whole album. */
+    suspend fun collectionFor(item: KeptItem): Long = repo.media.dao.lockedCollectionOf(item.id) ?: -1
 }

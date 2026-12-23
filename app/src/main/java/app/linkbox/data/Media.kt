@@ -45,9 +45,24 @@ data class MediaEntity(
     val missing: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
+    /** Moved to the trash at this time; null = not in the trash. */
+    val deletedAt: Long? = null,
+    /** "다시 보기" reminder. */
+    val remindAt: Long? = null,
+    /** Text read from the photo on the device ([MediaOcr]). */
+    @androidx.room.ColumnInfo(defaultValue = "") val ocrText: String = "",
+    @androidx.room.ColumnInfo(defaultValue = "0") val ocrStatus: Int = MediaOcr.PENDING,
 ) {
     val tagList: List<String> get() = Tags.parse(tags)
     val ratio: Float get() = (if (aspect > 0f) aspect else 1f).coerceIn(0.56f, 1.8f)
+}
+
+object MediaOcr {
+    const val PENDING = 0
+    const val DONE = 1
+    const val FAILED = 2
+    /** Read from the small thumbnail because the original could not be opened; redone once it can. */
+    const val FROM_THUMB = 3
 }
 
 object MediaAi {
@@ -77,7 +92,7 @@ data class CollectionMediaCount(val collectionId: Long, val count: Int)
 
 enum class MediaKind { ALL, PHOTO, VIDEO }
 
-/** Search over memo, tags, AI description, file name and the taken date ("2025년 8월 3일"). */
+/** Search over memo, tags, AI description, text in the photo, file name and the taken date ("2025년 8월 3일"). */
 data class MediaQuery(
     val text: String = "",
     val collectionId: Long? = null,
@@ -85,10 +100,13 @@ data class MediaQuery(
     val favoritesOnly: Boolean = false,
     /** Any of these tags (태그 ▾ filter). */
     val tags: List<String> = emptyList(),
+    /** Only for an unlocked locked collection's own screen. */
+    val includeLocked: Boolean = false,
 ) {
     fun toSql(): SupportSQLiteQuery {
         val args = ArrayList<Any>()
-        val where = ArrayList<String>()
+        val where = arrayListOf("m.deletedAt IS NULL")
+        if (!includeLocked) where += "m.id NOT IN $HIDDEN_MEDIA"
         val from = if (collectionId != null) {
             args += collectionId
             "media m JOIN media_collection r ON r.mediaId = m.id AND r.collectionId = ?"
@@ -105,6 +123,8 @@ data class MediaQuery(
             for (t in tags) args += "%," + esc(t) + ",%"
         }
         val hay = "(' ' || m.memo || ' ' || m.tags || ' ' || m.aiDescription || ' ' || m.displayName || ' ' || " +
+            // Also without spaces: text recognition often splits Korean words ("김치 찌개").
+            "m.ocrText || ' ' || REPLACE(REPLACE(m.ocrText, ' ', ''), char(10), '') || ' ' || " +
             "strftime('%Y', m.takenAt / 1000, 'unixepoch', 'localtime') || '년 ' || " +
             "CAST(strftime('%m', m.takenAt / 1000, 'unixepoch', 'localtime') AS INTEGER) || '월 ' || " +
             "CAST(strftime('%d', m.takenAt / 1000, 'unixepoch', 'localtime') AS INTEGER) || '일 ' || " +
@@ -135,7 +155,7 @@ data class MediaQuery(
 
 @Dao
 interface MediaDao {
-    @RawQuery(observedEntities = [MediaEntity::class, MediaCollectionRef::class])
+    @RawQuery(observedEntities = [MediaEntity::class, MediaCollectionRef::class, CollectionEntity::class])
     fun observe(query: SupportSQLiteQuery): Flow<List<MediaEntity>>
 
     @RawQuery
@@ -153,13 +173,13 @@ interface MediaDao {
     @Query("SELECT * FROM media WHERE uri = :uri LIMIT 1")
     suspend fun getByUri(uri: String): MediaEntity?
 
-    @Query("SELECT * FROM media ORDER BY takenAt DESC")
+    @Query("SELECT * FROM media WHERE deletedAt IS NULL ORDER BY takenAt DESC")
     suspend fun all(): List<MediaEntity>
 
-    @Query("SELECT * FROM media WHERE aiStatus = 0 ORDER BY createdAt DESC")
+    @Query("SELECT * FROM media WHERE aiStatus = 0 AND deletedAt IS NULL ORDER BY createdAt DESC")
     suspend fun pendingAi(): List<MediaEntity>
 
-    @Query("SELECT COUNT(*) FROM media")
+    @Query("SELECT COUNT(*) FROM media WHERE $MEDIA_SHOWN")
     fun observeCount(): Flow<Int>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -192,17 +212,64 @@ interface MediaDao {
     )
     suspend fun collectionNames(mediaId: Long): List<String>
 
-    @Query("SELECT collectionId, COUNT(*) AS count FROM media_collection GROUP BY collectionId")
+    @Query("SELECT collectionId, COUNT(*) AS count FROM media_collection JOIN media ON media.id = mediaId WHERE $MEDIA_SHOWN GROUP BY collectionId")
     fun observeCountsPerCollection(): Flow<List<CollectionMediaCount>>
 
     @Query(
         "SELECT m.* FROM media m JOIN media_collection r ON r.mediaId = m.id " +
-            "WHERE r.collectionId = :collectionId ORDER BY r.addedAt DESC"
+            "WHERE r.collectionId = :collectionId AND m.deletedAt IS NULL ORDER BY r.addedAt DESC"
     )
     suspend fun inCollection(collectionId: Long): List<MediaEntity>
 
-    @Query("SELECT tags FROM media WHERE tags != ''")
+    @Query("SELECT tags FROM media WHERE tags != '' AND $MEDIA_SHOWN")
     fun observeAllTags(): Flow<List<String>>
+
+    // ---------- text in photos ----------
+
+    @Query("SELECT id FROM media WHERE isVideo = 0 AND ocrStatus = 0 AND deletedAt IS NULL ORDER BY createdAt DESC")
+    suspend fun pendingOcr(): List<Long>
+
+    @Query("UPDATE media SET ocrText = :text, ocrStatus = :status WHERE id = :id")
+    suspend fun setOcr(id: Long, text: String, status: Int)
+
+    @Query("UPDATE media SET ocrStatus = 0 WHERE isVideo = 0 AND ocrStatus IN (:statuses)")
+    suspend fun resetOcr(statuses: List<Int>): Int
+
+    @Query("SELECT COUNT(*) FROM media WHERE isVideo = 0 AND ocrStatus = 0 AND deletedAt IS NULL")
+    fun observeOcrLeft(): Flow<Int>
+
+    // ---------- trash, locked collections, reminders ----------
+
+    @Query("UPDATE media SET deletedAt = :now WHERE id IN (:ids)")
+    suspend fun trash(ids: List<Long>, now: Long)
+
+    @Query("UPDATE media SET deletedAt = NULL, remindAt = CASE WHEN remindAt < :now THEN NULL ELSE remindAt END WHERE id IN (:ids)")
+    suspend fun restore(ids: List<Long>, now: Long)
+
+    @Query("SELECT * FROM media WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    fun observeTrash(): Flow<List<MediaEntity>>
+
+    @Query("SELECT id FROM media WHERE deletedAt IS NOT NULL AND deletedAt < :before")
+    suspend fun trashedBefore(before: Long): List<Long>
+
+    @Query("SELECT DISTINCT hr.mediaId FROM media_collection hr JOIN collections hc ON hc.id = hr.collectionId WHERE hc.locked = 1")
+    fun observeHiddenIds(): Flow<List<Long>>
+
+    /** A locked collection holding this item, or null. */
+    @Query("SELECT c.id FROM media_collection r JOIN collections c ON c.id = r.collectionId WHERE c.locked = 1 AND r.mediaId = :id LIMIT 1")
+    suspend fun lockedCollectionOf(id: Long): Long?
+
+    @Query("UPDATE media SET remindAt = :at WHERE id = :id")
+    suspend fun setRemindAt(id: Long, at: Long?)
+
+    @Query("SELECT * FROM media WHERE remindAt IS NOT NULL AND deletedAt IS NULL ORDER BY remindAt")
+    fun observeReminders(): Flow<List<MediaEntity>>
+
+    @Query("SELECT * FROM media WHERE remindAt <= :now AND deletedAt IS NULL")
+    suspend fun dueReminders(now: Long): List<MediaEntity>
+
+    @Query("SELECT MIN(remindAt) FROM media WHERE remindAt > :now AND deletedAt IS NULL")
+    suspend fun nextReminder(now: Long): Long?
 }
 
 private fun esc(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

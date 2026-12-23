@@ -130,6 +130,11 @@ fun LinksScreen(
     var showTagInput by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(Unit) {
+        vm.trashed.collect { ids ->
+            if (snackbar.askUndo(ids.size)) vm.restore(ids)
+        }
+    }
     LaunchedEffect(searchOpen) {
         if (searchOpen) runCatching { searchFocus.requestFocus() }
     }
@@ -303,9 +308,9 @@ fun LinksScreen(
     }
     if (showDelete) {
         ConfirmDialog(
-            title = "삭제할까요?",
-            body = "선택한 링크 ${selection.size}개를 삭제합니다. 되돌릴 수 없어요.",
-            confirmText = "삭제",
+            title = "휴지통으로 옮길까요?",
+            body = "선택한 링크 ${selection.size}개를 휴지통으로 옮겨요. 30일 안에는 되살릴 수 있어요.",
+            confirmText = "옮기기",
             onDismiss = { showDelete = false },
             onConfirm = { showDelete = false; vm.deleteSelected() },
         )

@@ -7,6 +7,7 @@ import app.linkbox.data.LinkRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class LinkBoxApp : Application(), coil.ImageLoaderFactory {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -17,6 +18,11 @@ class LinkBoxApp : Application(), coil.ImageLoaderFactory {
         super.onCreate()
         repository = LinkRepository(this, AppDatabase.build(this), appScope)
         runCatching { repository.schedulePeriodicCheck() }
+        appScope.launch {
+            runCatching { repository.purgeOldTrash() }
+            runCatching { repository.reminders.sync() }
+            runCatching { repository.media.resumeOcr() }
+        }
     }
 
     /** Coil with video-frame decoding, for photos/videos that have no saved thumbnail yet. */

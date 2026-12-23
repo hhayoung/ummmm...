@@ -74,3 +74,17 @@ class MediaAiWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         }
     }
 }
+
+/** Reads the text in saved photos (on-device, no network needed). */
+class MediaOcrWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        try {
+            applicationContext.repo.media.readPendingText { isStopped }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Left pending: tried again the next time the app starts.
+        }
+        return Result.success()
+    }
+}

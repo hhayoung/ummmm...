@@ -41,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -429,6 +430,17 @@ private fun SavedContent(
     onDone: () -> Unit,
     onOpenInApp: (Long) -> Unit,
 ) {
+    if (results.size == 1 && results[0].hidden) {
+        // Says nothing about the link: anyone holding the phone can open this sheet.
+        Header(Icons.Default.Lock, "잠금 모음에 있는 링크예요")
+        Text("자세한 내용은 앱에서 잠금을 풀고 볼 수 있어요.", modifier = Modifier.padding(vertical = 10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { onOpenInApp(results[0].linkId) }) { Text("앱에서 보기") }
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = onDone) { Text("완료") }
+        }
+        return
+    }
     val ids = remember(results) { results.map { it.linkId }.filter { it > 0 } }
     val single = ids.size == 1
     val linkFlow = remember(ids) { if (single) vm.repo.observeLink(ids.first()) else flowOf(null) }
@@ -473,6 +485,11 @@ private fun SavedContent(
             modifier = Modifier.padding(start = 32.dp, top = 2.dp),
         )
     }
+    if (results.any { it.restored }) Text(
+        "휴지통에 있던 링크라 메모와 태그도 함께 돌아왔어요",
+        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 32.dp, top = 2.dp),
+    )
     Spacer(Modifier.height(12.dp))
 
     if (single) {
@@ -511,6 +528,7 @@ private fun SavedContent(
                     vm.toggleCollection(ids, id, !on)
                 },
                 label = { Text(c.collection.name) },
+                leadingIcon = if (c.collection.locked) ({ Icon(Icons.Default.Lock, "잠금 모음", Modifier.size(16.dp)) }) else null,
             )
         }
         AssistChip(
@@ -619,6 +637,7 @@ private fun MediaSavedContent(
                 selected = on,
                 onClick = { chosen = if (on) chosen - id else chosen + id; vm.toggleMediaCollection(ids, id, !on) },
                 label = { Text(c.collection.name) },
+                leadingIcon = if (c.collection.locked) ({ Icon(Icons.Default.Lock, "잠금 모음", Modifier.size(16.dp)) }) else null,
             )
         }
         AssistChip(

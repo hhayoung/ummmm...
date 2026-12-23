@@ -23,7 +23,9 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import app.linkbox.fetch.MediaDescriber
+import app.linkbox.fetch.PhotoTextReader
 import app.linkbox.work.MediaAiWorker
+import app.linkbox.work.MediaOcrWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -50,6 +52,10 @@ class MediaRepository(
 ) {
     val dao = db.mediaDao()
     val describer = MediaDescriber()
+    /** Replaced in tests: ML Kit text recognition needs its native library. */
+    var textReader: PhotoTextReader = app.linkbox.fetch.MlKitTextReader()
+    /** Set by [LinkRepository]; reschedules the next reminder alarm. */
+    internal var onRemindersChanged: suspend () -> Unit = {}
     private val cr: ContentResolver get() = context.contentResolver
 
     fun observe(q: MediaQuery): Flow<List<MediaEntity>> = dao.observe(q.toSql())
@@ -111,7 +117,7 @@ class MediaRepository(
             }
         }
         if (collectionIds.isNotEmpty() && ids.isNotEmpty()) addToCollections(ids, collectionIds)
-        if (added > 0) enqueueAi()
+        if (added > 0) { enqueueAi(); enqueueOcr() }
         MediaAddResult(ids, added, existed, failed)
     }
 
@@ -127,6 +133,8 @@ class MediaRepository(
                     updatedAt = System.currentTimeMillis(),
                 )
                 if (merged != old) dao.update(merged)
+                // Was in the trash: bring it back, and tell the user it was added.
+                if (old.deletedAt != null) { restore(listOf(old.id)); return old.id to false }
                 return old.id to true
             }
         }
@@ -308,7 +316,7 @@ class MediaRepository(
                 }
             }.getOrNull()
         } else {
-            decodeImage(uri) { w, h -> srcW = w; srcH = h }
+            decodeImage(uri, THUMB) { w, h -> srcW = w; srcH = h }
         } ?: if (Build.VERSION.SDK_INT >= 29 && uri.scheme == "content") {
             runCatching { cr.loadThumbnail(uri, Size(THUMB, THUMB), null) }.getOrNull()
         } else null
@@ -323,7 +331,7 @@ class MediaRepository(
         return Thumb(file.absolutePath, aspect, srcW, srcH, duration, taken)
     }
 
-    private fun decodeImage(uri: Uri, onSize: (Int, Int) -> Unit): Bitmap? {
+    private fun decodeImage(uri: Uri, max: Int, onSize: (Int, Int) -> Unit): Bitmap? {
         if (Build.VERSION.SDK_INT >= 28) runCatching {
             // ImageDecoder applies the EXIF rotation.
             val source = if (uri.scheme == "file") ImageDecoder.createSource(File(uri.path!!)) else ImageDecoder.createSource(cr, uri)
@@ -331,7 +339,7 @@ class MediaRepository(
                 val w = info.size.width
                 val h = info.size.height
                 onSize(w, h)
-                val scale = THUMB / maxOf(w, h).toFloat()
+                val scale = max / maxOf(w, h).toFloat()
                 if (scale < 1f) decoder.setTargetSize((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
@@ -342,7 +350,7 @@ class MediaRepository(
             if (bounds.outWidth <= 0) return null
             onSize(bounds.outWidth, bounds.outHeight)
             var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= THUMB) sample *= 2
+            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= max) sample *= 2
             val bmp = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
                 ?: return null
             val rotation = runCatching {
@@ -423,8 +431,29 @@ class MediaRepository(
     }
     suspend fun toggleFavorite(id: Long) { dao.get(id)?.let { update(it.copy(favorite = !it.favorite)) } }
 
-    /** Removes items from 어디있더라 only; the originals in the gallery are kept. */
-    suspend fun delete(ids: List<Long>) = withContext(Dispatchers.IO) {
+    /** Moves items to the trash. The originals in the gallery are never touched. */
+    suspend fun delete(ids: List<Long>) {
+        ids.chunked(500).forEach { dao.trash(it, System.currentTimeMillis()) }
+        onRemindersChanged()
+    }
+
+    suspend fun restore(ids: List<Long>) {
+        ids.chunked(500).forEach { dao.restore(it, System.currentTimeMillis()) }
+        onRemindersChanged()
+        enqueueAi(); enqueueOcr()
+    }
+
+    suspend fun setReminder(id: Long, at: Long?) {
+        dao.setRemindAt(id, at)
+        onRemindersChanged()
+    }
+
+    /** Removes items for good; the originals in the gallery are kept. */
+    suspend fun purge(ids: List<Long>) = withContext(Dispatchers.IO) {
+        ids.chunked(500).forEach { purgeChunk(it) }
+    }
+
+    private suspend fun purgeChunk(ids: List<Long>) {
         dao.getMany(ids).forEach { m ->
             m.thumbPath?.let { File(it).delete() }
             if (m.copied) Uri.parse(m.uri).path?.let { File(it).delete() }
@@ -446,6 +475,42 @@ class MediaRepository(
     }
 
     suspend fun collectionNames(id: Long) = dao.collectionNames(id)
+
+    // ------------------------------------------------------------------ text in photos
+
+    fun enqueueOcr() {
+        val req = OneTimeWorkRequestBuilder<MediaOcrWorker>().build()
+        WorkManager.getInstance(context).enqueueUniqueWork("media-ocr", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
+    }
+
+    /** At app start: photos saved before this feature existed, or left over from last time. */
+    suspend fun resumeOcr() { if (dao.pendingOcr().isNotEmpty()) enqueueOcr() }
+
+    /** The user allowed access to all photos: read again what was only read from a thumbnail. */
+    suspend fun retryThumbOcr() {
+        if (access() == MediaAccess.FULL && dao.resetOcr(listOf(MediaOcr.FROM_THUMB)) > 0) enqueueOcr()
+    }
+
+    suspend fun rereadAllText() {
+        dao.resetOcr(listOf(MediaOcr.DONE, MediaOcr.FAILED, MediaOcr.FROM_THUMB))
+        enqueueOcr()
+    }
+
+    /** Reads the text in photos that have not been read yet. Everything happens on the phone. */
+    suspend fun readPendingText(isStopped: () -> Boolean) = withContext(Dispatchers.IO) {
+        for (id in dao.pendingOcr()) {
+            if (isStopped()) return@withContext
+            val m = dao.get(id) ?: continue
+            val original = decodeImage(Uri.parse(m.uri), OCR_SIZE) { _, _ -> }
+            val bmp = original ?: m.thumbPath?.let { BitmapFactory.decodeFile(it) }
+            val sized = bmp?.let { b -> scaleDown(b, OCR_SIZE).also { if (it !== b) b.recycle() } }
+            val text = sized?.let { b -> textReader.read(b).also { b.recycle() } }
+            when {
+                text == null -> dao.setOcr(id, "", MediaOcr.FAILED)
+                else -> dao.setOcr(id, text.trim().take(8000), if (original != null) MediaOcr.DONE else MediaOcr.FROM_THUMB)
+            }
+        }
+    }
 
     // ------------------------------------------------------------------ AI
 
@@ -500,7 +565,7 @@ class MediaRepository(
     suspend fun toExport(): List<ExportMedia> = dao.all().map { m ->
         ExportMedia(
             uri = m.uri, isVideo = m.isVideo, mime = m.mime, displayName = m.displayName,
-            takenAt = m.takenAt, memo = m.memo, tags = m.tagList, aiDescription = m.aiDescription,
+            takenAt = m.takenAt, remindAt = m.remindAt, memo = m.memo, tags = m.tagList, aiDescription = m.aiDescription,
             favorite = m.favorite, createdAt = m.createdAt, collections = dao.collectionNames(m.id),
         )
     }.filter { !it.uri.startsWith("file:") }
@@ -511,23 +576,27 @@ class MediaRepository(
         for (e in items) {
             if (!e.uri.startsWith("content://media/")) continue
             val existing = dao.getByUri(e.uri)
+            if (existing?.deletedAt != null) restore(listOf(existing.id))
             val id = existing?.id ?: dao.insert(
                 MediaEntity(
                     uri = e.uri, isVideo = e.isVideo, mime = e.mime, displayName = e.displayName,
                     takenAt = e.takenAt, memo = e.memo, tags = Tags.join(e.tags), aiDescription = e.aiDescription,
                     aiStatus = if (e.aiDescription.isNotBlank()) MediaAi.DONE else MediaAi.PENDING,
                     favorite = e.favorite, createdAt = e.createdAt,
+                    remindAt = e.remindAt?.takeIf { it > System.currentTimeMillis() },
                 )
             ).also { if (it > 0) added++ }
             if (id <= 0) continue
             val cols = e.collections.map { collectionId(it) }.filter { it > 0 }
             if (cols.isNotEmpty()) addToCollections(listOf(id), cols)
         }
-        if (added > 0) enqueueAi()
+        if (added > 0) { enqueueAi(); enqueueOcr() }
         return added
     }
 
-    fun close() = describer.close()
+    fun close() { describer.close(); textReader.close() }
 }
 
 private const val THUMB = 640
+/** Long side used for reading text: small print stays legible without using much memory. */
+private const val OCR_SIZE = 2400

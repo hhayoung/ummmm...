@@ -47,6 +47,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.foundation.border
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,7 +70,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
+fun SettingsScreen(onBack: () -> Unit, onOpenTrash: () -> Unit, onOpenReminders: () -> Unit, vm: SettingsViewModel = viewModel()) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -82,6 +84,10 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
     val aiEnabled by vm.aiEnabled.collectAsStateWithLifecycle()
     val autoCheck by vm.autoCheck.collectAsStateWithLifecycle()
     val ui by vm.repo.uiSettings.collectAsStateWithLifecycle()
+    val trashCount by vm.trashCount.collectAsStateWithLifecycle()
+    val reminderCount by vm.reminderCount.collectAsStateWithLifecycle()
+    val ocrLeft by vm.ocrLeft.collectAsStateWithLifecycle()
+    val auth = rememberAuth()
     var preview by remember { mutableStateOf<ImportPreview?>(null) }
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
@@ -121,6 +127,20 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
 
                 InviteCard(vm)
 
+                Header("보관함")
+                ListItem(
+                    headlineContent = { Text("휴지통") },
+                    supportingContent = { Text(if (trashCount > 0) "${trashCount}개 · 지운 지 30일이 지나면 완전히 지워져요" else "비어 있어요") },
+                    leadingContent = { Icon(Icons.Rounded.Delete, null) },
+                    modifier = Modifier.clickable(onClick = onOpenTrash),
+                )
+                ListItem(
+                    headlineContent = { Text("다시 보기 알림") },
+                    supportingContent = { Text(if (reminderCount > 0) "${reminderCount}개 기다리는 중" else "링크나 사진에서 '다시 보기'를 눌러 시간을 정해요") },
+                    leadingContent = { Icon(Icons.Rounded.NotificationsNone, null) },
+                    modifier = Modifier.clickable(onClick = onOpenReminders),
+                )
+
                 Header("화면")
                 DisplaySettings(ui.fontScale, ui.themeMode, vm.repo::setFontScale, vm.repo::setThemeMode)
                 AccentSettings(ui.accent, iconFollows, onAccent = vm::setAccent, onIconFollows = vm::setIconFollows)
@@ -154,6 +174,17 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
                         )
                     },
                     modifier = Modifier.clickable { vm.retryPhotoAi() },
+                )
+                ListItem(
+                    headlineContent = { Text("사진 속 글자 읽기") },
+                    supportingContent = {
+                        Text(
+                            (if (ocrLeft > 0) "${ocrLeft}장 읽는 중" else "모두 읽었어요") +
+                                "\n영수증·캡처·메뉴판 속 글자로 사진을 찾을 수 있어요. 휴대폰 안에서만 읽고 사진을 어디에도 보내지 않아요. " +
+                                "누르면 처음부터 다시 읽어요."
+                        )
+                    },
+                    modifier = Modifier.clickable { vm.rereadText() },
                 )
                 ListItem(
                     headlineContent = { Text("AI 상태 다시 확인") },
@@ -191,8 +222,14 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
                 Header("백업 · 가져오기")
                 ListItem(
                     headlineContent = { Text("전체 백업 파일 만들기") },
-                    supportingContent = { Text("링크 ${count}개와 모음·태그·메모를 .linkbox.json 파일로 저장해요.") },
-                    modifier = Modifier.clickable { backupLauncher.launch(vm.repo.backupFileName()) },
+                    supportingContent = { Text("링크 ${count}개와 모음·태그·메모를 .linkbox.json 파일로 저장해요. 잠금 모음의 내용도 들어가고 파일 자체는 잠기지 않으니 안전한 곳에 두세요.") },
+                    modifier = Modifier.clickable {
+                        scope.launch {
+                            // The backup holds everything in plain text, so locked collections need the owner here too.
+                            if (vm.repo.dao.lockedCount() > 0) auth("잠금 모음까지 백업하기") { backupLauncher.launch(vm.repo.backupFileName()) }
+                            else backupLauncher.launch(vm.repo.backupFileName())
+                        }
+                    },
                 )
                 ListItem(
                     headlineContent = { Text("파일에서 가져오기") },
@@ -204,7 +241,10 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
                 Text(
                     "• 유튜브·인스타·블로그 등에서 '공유' → '어디있더라'를 누르면 저장돼요.\n" +
                         "• 검색: 여러 단어는 모두 포함, #태그는 태그만, -단어는 제외, \"따옴표\"는 문구 그대로.\n" +
-                        "• 링크를 길게 누르면 여러 개를 골라 모음에 넣거나 공유할 수 있어요.\n" +
+                        "• 사진은 영수증·캡처 속 글자로도 찾을 수 있어요.\n" +
+                        "• 링크나 사진을 길게 누르면 여러 개를 골라 모음에 넣거나 공유할 수 있어요.\n" +
+                        "• 모음을 열고 ⋮ → '모음 잠그기'를 누르면 지문·얼굴로만 열려요.\n" +
+                        "• 링크나 사진에서 종 모양을 누르면 정한 시간에 다시 알려 드려요.\n" +
                         "• 홈 화면을 길게 눌러 '위젯'에서 어디있더라 위젯을 추가할 수 있어요.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

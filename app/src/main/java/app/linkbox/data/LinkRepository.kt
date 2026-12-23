@@ -23,6 +23,7 @@ import app.linkbox.work.FetchWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
@@ -36,7 +37,8 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-data class AddResult(val linkId: Long, val existed: Boolean)
+/** [restored]: it was in the trash and came back. [hidden]: it already sits in a locked collection. */
+data class AddResult(val linkId: Long, val existed: Boolean, val restored: Boolean = false, val hidden: Boolean = false)
 
 class LinkRepository(
     private val context: Context,
@@ -46,6 +48,9 @@ class LinkRepository(
     val dao = db.dao()
     val prefs = Prefs(context)
     val media = MediaRepository(context, db, prefs)
+    val lock = AppLock()
+    val reminders = Reminders(context, dao, media.dao)
+    init { media.onRemindersChanged = { reminders.sync() } }
     private val _ui = kotlinx.coroutines.flow.MutableStateFlow(UiSettings(prefs.fontScale, prefs.themeMode, Accent.of(prefs.accent)))
     val uiSettings: kotlinx.coroutines.flow.StateFlow<UiSettings> = _ui
 
@@ -127,8 +132,16 @@ class LinkRepository(
     suspend fun addUrl(rawUrl: String, hintTitle: String? = null): AddResult {
         val url = UrlUtils.normalize(rawUrl)
         // Saved a moment ago (the same share delivered twice) still counts as new.
-        dao.getByUrl(url)?.let { return AddResult(it.id, existed = System.currentTimeMillis() - it.createdAt > 15_000) }
         val now = System.currentTimeMillis()
+        dao.getByUrl(url)?.let {
+            val hidden = dao.observeIsHidden(it.id).first()
+            if (it.deletedAt != null) {
+                dao.updateLink(it.copy(createdAt = now, updatedAt = now))
+                restore(listOf(it.id))
+                return AddResult(it.id, existed = false, restored = true, hidden = hidden)
+            }
+            return AddResult(it.id, existed = now - it.createdAt > 15_000, hidden = hidden)
+        }
         val id = dao.insertLink(
             LinkEntity(
                 url = url,
@@ -171,8 +184,10 @@ class LinkRepository(
 
     /** Called by [FetchWorker]. Throws IOException on network problems so the worker can retry. */
     suspend fun performFetch(id: Long) {
+        val before = dao.getLink(id)?.takeIf { it.deletedAt == null } ?: return
+        val meta = fetcher.fetch(before.url)
+        // Read again: memo, tags, a reminder or the trash may have changed while the page loaded.
         val link = dao.getLink(id) ?: return
-        val meta = fetcher.fetch(link.url)
 
         val resolved = UrlUtils.normalize(meta.finalUrl)
         val newUrl = if (resolved != link.url && dao.getByUrl(resolved) == null && looksCanonical(link.url, resolved)
@@ -208,14 +223,17 @@ class LinkRepository(
         if (!img.isNullOrBlank()) {
             saveThumbnail(updated.id, img, updated.url)?.let { (path, aspect) ->
                 updated.thumbPath?.takeIf { it != path }?.let { File(it).delete() }
-                updated = updated.copy(thumbPath = path, thumbAspect = aspect)
+                updated = (dao.getLink(id) ?: return).copy(thumbPath = path, thumbAspect = aspect)
                 dao.updateLink(updated)
                 widgets.requestUpdate()
             }
         }
 
         // Summary.
-        makeSummary(updated)?.let { dao.updateLink(it) }
+        makeSummary(updated)?.let { s ->
+            val fresh = dao.getLink(id) ?: return
+            dao.updateLink(fresh.copy(summary = s.summary, summaryType = s.summaryType))
+        }
     }
 
     /** Only adopt the redirected URL when it is a real page, not a login wall or home page. */
@@ -245,7 +263,8 @@ class LinkRepository(
     suspend fun resummarize(id: Long): Boolean {
         val link = dao.getLink(id) ?: return false
         val updated = makeSummary(link) ?: return false
-        dao.updateLink(updated.copy(updatedAt = System.currentTimeMillis()))
+        val fresh = dao.getLink(id) ?: return false
+        dao.updateLink(fresh.copy(summary = updated.summary, summaryType = updated.summaryType, updatedAt = System.currentTimeMillis()))
         return updated.summaryType == SummaryType.AI
     }
 
@@ -382,10 +401,47 @@ class LinkRepository(
         widgets.requestUpdate()
     }
 
+    /** Moves links to the trash ([TRASH_DAYS] days). */
     suspend fun delete(ids: List<Long>) {
-        dao.getLinks(ids).forEach { l -> l.thumbPath?.let { File(it).delete() } }
-        dao.deleteLinks(ids)
+        ids.chunked(500).forEach { dao.trashLinks(it, System.currentTimeMillis()) }
         ids.forEach { work.cancelUniqueWork("fetch-$it") }
+        reminders.sync()
+        widgets.requestUpdate()
+    }
+
+    suspend fun restore(ids: List<Long>) {
+        ids.chunked(500).forEach { chunk ->
+            dao.restoreLinks(chunk, System.currentTimeMillis())
+            // Analysis was stopped when it went to the trash.
+            dao.getLinks(chunk).filter { it.fetchStatus == FetchStatus.PENDING }.forEach { enqueueFetch(it.id) }
+        }
+        reminders.sync()
+        widgets.requestUpdate()
+    }
+
+    /** Deletes links for good. */
+    suspend fun purge(ids: List<Long>) {
+        ids.chunked(500).forEach { chunk ->
+            dao.getLinks(chunk).forEach { l -> l.thumbPath?.let { File(it).delete() } }
+            dao.deleteLinks(chunk)
+        }
+    }
+
+    /** Empties what has been in the trash for longer than [TRASH_DAYS] days. */
+    suspend fun purgeOldTrash(now: Long = System.currentTimeMillis()) {
+        val before = now - TRASH_DAYS * 86_400_000L
+        purge(dao.trashedBefore(before))
+        media.purge(media.dao.trashedBefore(before))
+    }
+
+    suspend fun setReminder(id: Long, at: Long?) {
+        dao.setRemindAt(id, at)
+        reminders.sync()
+    }
+
+    /** Locked items disappear from lists, search and the widget right away. */
+    suspend fun setCollectionLocked(id: Long, locked: Boolean) {
+        dao.setLocked(id, locked)
         widgets.requestUpdate()
     }
 
@@ -453,6 +509,7 @@ class LinkRepository(
                 contentText = if (personal) l.contentText else "",
                 memo = if (personal) l.memo else "",
                 favorite = personal && l.favorite,
+                remindAt = if (personal) l.remindAt else null,
                 createdAt = l.createdAt,
                 collections = cols,
             )
@@ -563,7 +620,7 @@ class LinkRepository(
         val file = toExport(dao.allLinks(), personal = true).let { f ->
             f.copy(
                 title = "어디있더라 전체 백업",
-                collections = dao.allCollections().map { ExportCollection(it.name, it.description) },
+                collections = dao.allCollections().map { ExportCollection(it.name, it.description, it.locked) },
                 media = media.toExport(),
             )
         }
@@ -615,7 +672,7 @@ class LinkRepository(
         val seen = HashSet<String>()
         for (l in file.links) {
             val u = UrlUtils.normalize(l.url)
-            if (!seen.add(u) || dao.getByUrl(u) != null) existing++
+            if (!seen.add(u) || dao.getByUrl(u)?.let { it.deletedAt == null } == true) existing++
         }
         return ImportPreview(file, file.links.size - existing, existing, parsed == null)
     }
@@ -626,7 +683,10 @@ class LinkRepository(
         for (c in file.collections) {
             val existed = dao.getCollectionByName(c.name.trim()) != null
             colIds[c.name] = createCollection(c.name, c.description)
-            if (!existed) createdCollections++
+            if (!existed) {
+                createdCollections++
+                if (c.locked) colIds[c.name]?.takeIf { it > 0 }?.let { dao.setLocked(it, true) }
+            }
         }
         var added = 0
         var merged = 0
@@ -635,11 +695,11 @@ class LinkRepository(
             val existing = dao.getByUrl(url)
             val linkId: Long
             if (existing != null) {
-                merged++
                 linkId = existing.id
+                if (existing.deletedAt != null) { restore(listOf(linkId)); added++ } else merged++
                 val mergedTags = Tags.join(existing.tagList + l.tags)
                 dao.updateLink(
-                    existing.copy(
+                    (dao.getLink(linkId) ?: existing).copy(
                         tags = mergedTags,
                         memo = existing.memo.ifBlank { l.memo },
                         favorite = existing.favorite || l.favorite,
@@ -659,6 +719,7 @@ class LinkRepository(
                         favorite = l.favorite,
                         fetchStatus = if (hasMeta) FetchStatus.OK else FetchStatus.PENDING,
                         createdAt = l.createdAt, updatedAt = System.currentTimeMillis(),
+                        remindAt = l.remindAt?.takeIf { it > System.currentTimeMillis() },
                     )
                 )
                 if (linkId <= 0) continue
@@ -674,12 +735,16 @@ class LinkRepository(
         val mediaAdded = if (file.media.isEmpty()) 0 else media.importFromBackup(file.media) { name ->
             colIds[name] ?: createCollection(name).also { if (it > 0) { colIds[name] = it; createdCollections++ } }
         }
+        reminders.sync()
         widgets.requestUpdate()
         return ImportResult(added, merged, createdCollections, mediaAdded)
     }
 
     fun shutdown() { summarizer.close(); media.close() }
 }
+
+/** How long deleted items can be brought back. */
+const val TRASH_DAYS = 30
 
 internal fun tagCounts(rows: List<String>): List<Pair<String, Int>> =
     rows.flatMap { Tags.parse(it) }.groupingBy { it }.eachCount().entries
