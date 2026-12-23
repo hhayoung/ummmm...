@@ -37,14 +37,9 @@ object AppIcon {
             (state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && a == Accent.MINT)
     } ?: Accent.MINT
 
-    /** The share-sheet entry with the same color (ShareMint, ShareCoral, ...). */
-    private fun shareComponent(context: Context, a: Accent) = ComponentName(
-        context.packageName, "app.linkbox.ui.Share" + a.name.lowercase().replaceFirstChar { it.uppercase() },
-    )
-
     /** Returns true when the icon actually changed. */
     fun set(context: Context, target: Accent): Boolean {
-        if (current(context) == target) { syncShare(context); return false }
+        if (current(context) == target) return false
         val pm = context.packageManager
         // Enable the new entry first so there is never a moment without a launcher icon.
         pm.setComponentEnabledSetting(
@@ -55,32 +50,6 @@ object AppIcon {
         Accent.entries.filter { it != target }.forEach {
             pm.setComponentEnabledSetting(component(context, it), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
         }
-        syncShare(context)
         return true
-    }
-
-    /**
-     * Makes the "어디있더라에 저장" entry in other apps' share sheets use the same icon color as the
-     * home screen icon. Cheap when already in step; also run at start for installs from before this.
-     */
-    fun syncShare(context: Context) {
-        val pm = context.packageManager
-        val target = current(context)
-        fun enabled(a: Accent): Boolean {
-            val st = pm.getComponentEnabledSetting(shareComponent(context, a))
-            return st == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
-                (st == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && a == Accent.MINT)
-        }
-        if (Accent.entries.all { enabled(it) == (it == target) }) return
-        runCatching {
-            pm.setComponentEnabledSetting(
-                shareComponent(context, target),
-                if (target == Accent.MINT) PackageManager.COMPONENT_ENABLED_STATE_DEFAULT else PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP,
-            )
-            Accent.entries.filter { it != target }.forEach {
-                pm.setComponentEnabledSetting(shareComponent(context, it), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
-            }
-        }
     }
 }

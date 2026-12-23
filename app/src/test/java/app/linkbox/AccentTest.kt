@@ -31,26 +31,15 @@ class AccentTest {
         Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(ctx.packageName), 0,
     ).map { it.activityInfo.name }
 
-    @Test fun shareSheetIconFollowsHomeIcon() {
-        assertEquals(listOf("app.linkbox.ui.ShareMint"), shareTargets())
-        val repo = ctx.repo
-        repo.setAccent(Accent.CORAL)
-        assertEquals(listOf("app.linkbox.ui.ShareMint"), shareTargets()) // home icon stays mint too
-        repo.setIconFollowsAccent(true)
-        assertEquals(listOf("app.linkbox.ui.ShareCoral"), shareTargets())
-        repo.setAccent(Accent.SKY)
-        assertEquals(listOf("app.linkbox.ui.ShareSky"), shareTargets())
-        // An install from before this change: home icon coral, share entry still mint → fixed at start.
-        AppIcon.set(ctx, Accent.CORAL)
-        val pm = ctx.packageManager
-        pm.setComponentEnabledSetting(ComponentName(ctx, "app.linkbox.ui.ShareCoral"), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
-        pm.setComponentEnabledSetting(ComponentName(ctx, "app.linkbox.ui.ShareMint"), PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP)
-        assertEquals(listOf("app.linkbox.ui.ShareMint"), shareTargets())
-        AppIcon.syncShare(ctx)
-        assertEquals(listOf("app.linkbox.ui.ShareCoral"), shareTargets())
-        repo.setIconFollowsAccent(false)
-        assertEquals(listOf("app.linkbox.ui.ShareMint"), shareTargets())
-        repo.setAccent(Accent.MINT)
+    /** Share sheets and the widget picker show the application icon: coral, whatever the accent is. */
+    @Test fun baseIconIsCoralAndShareHasOneEntry() {
+        assertEquals(listOf("app.linkbox.ui.ShareActivity"), shareTargets())
+        assertEquals(R.mipmap.ic_launcher_coral, ctx.applicationInfo.icon)
+        // Nothing on the way overrides it.
+        val share = ctx.packageManager.getActivityInfo(ComponentName(ctx, "app.linkbox.ui.ShareActivity"), 0)
+        assertEquals(R.mipmap.ic_launcher_coral, share.iconResource)
+        val widget = ctx.packageManager.getReceiverInfo(ComponentName(ctx, "app.linkbox.widget.LinkWidgetReceiver"), 0)
+        assertEquals(R.mipmap.ic_launcher_coral, widget.iconResource)
     }
 
     @Test fun defaultIsMintAndKeepsOldLauncherName() {

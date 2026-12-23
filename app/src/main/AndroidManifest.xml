@@ -11,12 +11,14 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!-- This icon is what share sheets and the widget picker show; it is fixed at build time.
+         The home screen icon comes from the aliases below and follows the user's color. -->
     <application
         android:name=".LinkBoxApp"
         android:allowBackup="true"
         android:enableOnBackInvokedCallback="true"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_launcher_coral"
+        android:roundIcon="@mipmap/ic_launcher_coral"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.LinkBox">
@@ -112,6 +114,25 @@
             android:taskAffinity=""
             android:theme="@style/Theme.LinkBox.Translucent"
             android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="text/html" />
+            </intent-filter>
+            <!-- Photos and videos, one or many -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
             <intent-filter android:label="@string/import_label">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -128,176 +149,6 @@
                 <data android:scheme="eodiitdeora" android:host="import" />
             </intent-filter>
         </activity>
-
-        <!-- Share-sheet entries, one per icon color; AppIcon keeps the one matching the launcher icon on. -->
-        <activity-alias
-            android:name=".ui.ShareMint"
-            android:enabled="true"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher"
-            android:roundIcon="@mipmap/ic_launcher"
-            android:label="@string/share_label"
-            android:targetActivity=".ui.ShareActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="application/json" />
-                <data android:mimeType="text/html" />
-            </intent-filter>
-            <!-- Photos and videos, one or many -->
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
-                <data android:mimeType="video/*" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias
-            android:name=".ui.ShareCoral"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_coral"
-            android:roundIcon="@mipmap/ic_launcher_coral"
-            android:label="@string/share_label"
-            android:targetActivity=".ui.ShareActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="application/json" />
-                <data android:mimeType="text/html" />
-            </intent-filter>
-            <!-- Photos and videos, one or many -->
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
-                <data android:mimeType="video/*" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias
-            android:name=".ui.ShareLemon"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_lemon"
-            android:roundIcon="@mipmap/ic_launcher_lemon"
-            android:label="@string/share_label"
-            android:targetActivity=".ui.ShareActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="application/json" />
-                <data android:mimeType="text/html" />
-            </intent-filter>
-            <!-- Photos and videos, one or many -->
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
-                <data android:mimeType="video/*" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias
-            android:name=".ui.ShareLavender"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_lavender"
-            android:roundIcon="@mipmap/ic_launcher_lavender"
-            android:label="@string/share_label"
-            android:targetActivity=".ui.ShareActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="application/json" />
-                <data android:mimeType="text/html" />
-            </intent-filter>
-            <!-- Photos and videos, one or many -->
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
-                <data android:mimeType="video/*" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias
-            android:name=".ui.ShareSky"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_sky"
-            android:roundIcon="@mipmap/ic_launcher_sky"
-            android:label="@string/share_label"
-            android:targetActivity=".ui.ShareActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="application/json" />
-                <data android:mimeType="text/html" />
-            </intent-filter>
-            <!-- Photos and videos, one or many -->
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
-                <data android:mimeType="video/*" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias
-            android:name=".ui.ShareOrange"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_orange"
-            android:roundIcon="@mipmap/ic_launcher_orange"
-            android:label="@string/share_label"
-            android:targetActivity=".ui.ShareActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="application/json" />
-                <data android:mimeType="text/html" />
-            </intent-filter>
-            <!-- Photos and videos, one or many -->
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
-                <data android:mimeType="video/*" />
-            </intent-filter>
-        </activity-alias>
 
         <activity
             android:name=".widget.WidgetConfigActivity"
