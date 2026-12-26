@@ -101,6 +101,15 @@ fun SettingsScreen(onBack: () -> Unit, onOpenTrash: () -> Unit, onOpenReminders:
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
+            val zip = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.repo.packs.looksLikeZip(uri) }
+            if (zip) {
+                // Photos from a friend: the same screen as when opened from a messenger.
+                context.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_VIEW, uri).setClass(context, ShareActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                )
+                return@launch
+            }
             val p = runCatching { vm.repo.readImport(uri) }.getOrNull()
             if (p == null) vm.message("가져올 링크를 찾지 못했어요") else preview = p
         }
@@ -233,7 +242,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenTrash: () -> Unit, onOpenReminders:
                 )
                 ListItem(
                     headlineContent = { Text("파일에서 가져오기") },
-                    supportingContent = { Text("공유받은 웹페이지(.html), 백업 파일 또는 링크가 적힌 텍스트 파일") },
+                    supportingContent = { Text("친구가 보낸 사진 묶음(.zip), 웹페이지(.html), 백업 파일 또는 링크가 적힌 텍스트 파일") },
                     modifier = Modifier.clickable { importLauncher.launch(arrayOf("*/*")) },
                 )
 

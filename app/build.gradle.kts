@@ -21,8 +21,8 @@ android {
         applicationId = "app.linkbox"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "1.8.0"
+        versionCode = 17
+        versionName = "1.9.0"
         // Phones only (emulator CPUs would double the size of the text recognition library).
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }

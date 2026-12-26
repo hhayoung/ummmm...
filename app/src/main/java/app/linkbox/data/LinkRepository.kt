@@ -49,6 +49,7 @@ class LinkRepository(
     val prefs = Prefs(context)
     val media = MediaRepository(context, db, prefs)
     val lock = AppLock()
+    val packs = SharePack(context, this)
     val reminders = Reminders(context, dao, media.dao)
     init { media.onRemindersChanged = { reminders.sync() } }
     private val _ui = kotlinx.coroutines.flow.MutableStateFlow(UiSettings(prefs.fontScale, prefs.themeMode, Accent.of(prefs.accent)))

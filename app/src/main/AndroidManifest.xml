@@ -130,6 +130,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/json" />
                 <data android:mimeType="text/html" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
             </intent-filter>
             <!-- Photos and videos, one or many -->
             <intent-filter>
@@ -146,6 +148,9 @@
                 <data android:scheme="file" />
                 <data android:mimeType="application/json" />
                 <data android:mimeType="text/html" />
+                <!-- Photos with tags and collections from a friend (SharePack) -->
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
             </intent-filter>
             <!-- "어디있더라에 저장하기" button on a shared web page -->
             <intent-filter android:label="@string/import_label">

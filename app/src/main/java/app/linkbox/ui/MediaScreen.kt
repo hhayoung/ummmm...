@@ -91,6 +91,8 @@ fun MediaScreen(
     val focusManager = LocalFocusManager.current
     val searchFocus = remember { FocusRequester() }
 
+    var sharing by remember { mutableStateOf<List<app.linkbox.data.MediaEntity>>(emptyList()) }
+    if (sharing.isNotEmpty()) PhotoShareDialog(sharing) { sharing = emptyList() }
     var showPicker by rememberSaveable { mutableStateOf(false) }
     var showDelete by rememberSaveable { mutableStateOf(false) }
     var showTagInput by rememberSaveable { mutableStateOf(false) }
@@ -137,7 +139,7 @@ fun MediaScreen(
                     count = selection.size,
                     onClose = vm::clearSelection,
                     onCollect = { showPicker = true },
-                    onShare = { scope.launch { shareMedia(context, vm.selectedForShare()) } },
+                    onShare = { scope.launch { sharing = vm.selectedForShare() } },
                     onDelete = { showDelete = true },
                 ) { close ->
                     DropdownMenuItem(text = { Text("전체 선택") }, onClick = { close(); vm.selectAll() })

@@ -43,7 +43,7 @@ class ImportLinkTest {
             .setClass(ctx, ShareActivity::class.java)
         ActivityScenario.launch<ShareActivity>(intent).also { current = it }.use {
             compose.waitText("링크 2개")
-                        compose.onNodeWithText("가져오기").performClick()
+                        compose.onNodeWithText("그대로 가져오기").performClick()
             compose.waitText("가져왔어요")
             // The result the app reports after writing (the DB itself is checked when run alone;
             // in the full suite earlier Robolectric tests leave WorkManager/DB state behind).

@@ -155,7 +155,7 @@ class MediaRepository(
             isVideo = info.isVideo,
             mime = info.mime,
             displayName = info.name,
-            sizeBytes = info.size,
+            sizeBytes = info.size.takeIf { it > 0 || !copied } ?: Uri.parse(stored).path?.let { File(it).length() } ?: 0,
             width = thumb?.srcWidth?.takeIf { it > 0 } ?: info.width,
             height = thumb?.srcHeight?.takeIf { it > 0 } ?: info.height,
             durationMs = thumb?.durationMs?.takeIf { it > 0 } ?: info.durationMs,
@@ -172,6 +172,61 @@ class MediaRepository(
         val id = dao.insert(entity)
         if (id <= 0) return dao.getByUri(stored)?.let { it.id to true }
         return id to false
+    }
+
+    /**
+     * A photo from a friend's share pack: [write] puts the original into this phone's gallery, then it is
+     * saved like any other. Returns (id, alreadyHere); the same file is not stored twice.
+     */
+    suspend fun receive(e: ExportMedia, size: Long, write: (java.io.OutputStream) -> Unit): Pair<Long, Boolean>? {
+        val isVideo = e.mime.startsWith("video/")
+        val name = SharePack.safeName(e.displayName, e.mime, isVideo)
+        dao.findSameFile(e.displayName, size)?.takeIf { old ->
+            // Its original may be gone from the gallery: then the received one is wanted.
+            runCatching { cr.openInputStream(Uri.parse(old.uri))?.use { it.read() >= 0 } }.getOrNull() == true
+        }?.let { old ->
+            if (old.deletedAt != null) restore(listOf(old.id))
+            val now = dao.get(old.id) ?: return null
+            update(now.copy(tags = Tags.join(now.tagList + e.tags), memo = now.memo.ifBlank { e.memo.trim() }))
+            return old.id to (old.deletedAt == null)
+        }
+        val r = if (Build.VERSION.SDK_INT >= 29) {
+            val table = if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            val dir = if (isVideo) android.os.Environment.DIRECTORY_MOVIES else android.os.Environment.DIRECTORY_PICTURES
+            val row = cr.insert(table, android.content.ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, e.mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$dir/어디있더라")
+                if (e.takenAt > 0) put(MediaStore.MediaColumns.DATE_TAKEN, e.takenAt)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }) ?: return null
+            try {
+                (cr.openOutputStream(row) ?: throw java.io.IOException("no output")).use(write)
+                cr.update(row, android.content.ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                val uri = android.content.ContentUris.withAppendedId(table, android.content.ContentUris.parseId(row))
+                addOne(uri, e.mime, e.tags, e.memo) ?: throw java.io.IOException("not a photo")
+            } catch (t: Throwable) {
+                runCatching { cr.delete(row, null, null) }
+                throw t
+            }
+        } else {
+            // Writing to the gallery needs a storage permission before Android 10: keep a copy in the app.
+            val dir = File(context.cacheDir, "incoming/" + UUID.randomUUID()).apply { mkdirs() }
+            try {
+                val f = File(dir, name).apply { outputStream().use(write) }
+                addOne(Uri.fromFile(f), e.mime, e.tags, e.memo)
+            } finally { dir.deleteRecursively() }
+        } ?: return null
+        dao.get(r.first)?.let { m ->
+            update(
+                m.copy(
+                    displayName = e.displayName.ifBlank { m.displayName }, sizeBytes = size,
+                    takenAt = e.takenAt.takeIf { it > 0 } ?: m.takenAt,
+                    aiDescription = e.aiDescription, aiStatus = if (e.aiDescription.isNotBlank()) MediaAi.DONE else m.aiStatus,
+                )
+            )
+        }
+        return r
     }
 
     // ------------------------------------------------------------------ uri

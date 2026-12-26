@@ -77,7 +77,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -645,6 +648,31 @@ fun ImportConfirmDialog(
     ConfirmDialog("링크 가져오기", body, confirmText = "가져오기", onDismiss = onDismiss, onConfirm = onConfirm)
 }
 
+@Composable
+internal fun PackChoice(onClick: () -> Unit) = Choice(
+    Icons.Rounded.FolderZip, "어디있더라 쓰는 친구에게", "태그와 모음까지 함께 보내요. 친구는 그대로 받거나 고쳐서 받을 수 있어요.", onClick,
+)
+
+@Composable
+internal fun Choice(icon: ImageVector, head: String, sub: String, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh)
+            .clickable(onClick = onClick).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(38.dp).clip(CircleShape).background(cs.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null, Modifier.size(20.dp), tint = cs.primary) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(head, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+            Text(sub, fontSize = 12.5.sp, lineHeight = 17.sp, color = cs.onSurfaceVariant)
+        }
+    }
+}
+
 /** How to send links: a web page (works without the app), the page plus the app installer, or plain text. */
 @Composable
 fun ShareChoiceDialog(
@@ -656,34 +684,19 @@ fun ShareChoiceDialog(
     linkCount: Int = 1,
     mediaCount: Int = 0,
     onMedia: () -> Unit = {},
+    onPack: () -> Unit = {},
 ) {
-    val cs = MaterialTheme.colorScheme
-    @Composable
-    fun Choice(icon: ImageVector, head: String, sub: String, onClick: () -> Unit) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh)
-                .clickable(onClick = onClick).padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier.size(38.dp).clip(CircleShape).background(cs.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) { Icon(icon, null, Modifier.size(20.dp), tint = cs.primary) }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(head, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
-                Text(sub, fontSize = 12.5.sp, lineHeight = 17.sp, color = cs.onSurfaceVariant)
-            }
-        }
-    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, fontWeight = FontWeight.ExtraBold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (mediaCount > 0) PackChoice(onPack)
                 if (linkCount > 0) {
                     Choice(Icons.Rounded.Public, "링크를 웹페이지로 공유", "앱이 없어도 브라우저에서 카드로 보여요. 어디있더라로 열면 한 번에 저장돼요.", onPage)
-                    Choice(Icons.Rounded.InstallMobile, "웹페이지 + 앱 설치 파일", "앱이 없는 친구용. 설치 파일(zip)을 함께 보내요. 약 9MB", onPageWithApp)
+                    Choice(Icons.Rounded.InstallMobile, "웹페이지 + 앱 설치 파일", "앱이 없는 친구용. 설치 파일(zip)을 함께 보내요. 약 19MB", onPageWithApp)
                     Choice(Icons.Rounded.Notes, "링크를 텍스트로 공유", "제목과 주소만 메시지로 보내요.", onText)
                 }
                 if (mediaCount > 0) Choice(

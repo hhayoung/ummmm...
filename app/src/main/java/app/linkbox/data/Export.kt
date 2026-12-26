@@ -59,6 +59,8 @@ data class ExportMedia(
     val displayName: String = "",
     val takenAt: Long = 0,
     val remindAt: Long? = null,
+    /** Share pack only: the entry holding the original. */
+    val file: String? = null,
     val memo: String = "",
     val tags: List<String> = emptyList(),
     val aiDescription: String = "",
@@ -72,9 +74,13 @@ data class ImportPreview(
     val newLinks: Int,
     val existingLinks: Int,
     val isPlainText: Boolean,
+    /** Set when it came as a share pack with the original photos. */
+    val pack: OpenedPack? = null,
 )
 
-data class ImportResult(val added: Int, val merged: Int, val collections: Int, val media: Int = 0)
+data class ImportResult(val added: Int, val merged: Int, val collections: Int, val media: Int = 0,
+    val mediaExisting: Int = 0, val mediaFailed: Int = 0,
+)
 
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("settings", Context.MODE_PRIVATE)

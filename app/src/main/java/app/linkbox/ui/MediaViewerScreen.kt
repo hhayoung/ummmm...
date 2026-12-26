@@ -108,6 +108,7 @@ fun MediaViewerScreen(onBack: () -> Unit, vm: MediaViewerViewModel = viewModel()
     var chrome by rememberSaveable { mutableStateOf(true) }
     var showInfo by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf<MediaEntity?>(null) }
     var pickReminder by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val failed = remember { mutableStateMapOf<Long, Boolean>() }
@@ -213,7 +214,7 @@ fun MediaViewerScreen(onBack: () -> Unit, vm: MediaViewerViewModel = viewModel()
                     Modifier.fillMaxWidth().padding(vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    BarAction(Icons.Rounded.Share, "공유") { shareMedia(context, listOf(current)) }
+                    BarAction(Icons.Rounded.Share, "공유") { sharing = current }
                     BarAction(Icons.AutoMirrored.Rounded.OpenInNew, if (current.isVideo) "재생" else "갤러리") {
                         openInGallery(context, current)
                     }
@@ -229,6 +230,7 @@ fun MediaViewerScreen(onBack: () -> Unit, vm: MediaViewerViewModel = viewModel()
         }
     }
 
+    sharing?.let { PhotoShareDialog(listOf(it)) { sharing = null } }
     if (showInfo) MediaInfoSheet(current, vm, onDismiss = { showInfo = false })
     if (confirmDelete) ConfirmDialog(
         title = "휴지통으로 옮길까요?",

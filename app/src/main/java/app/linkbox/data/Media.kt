@@ -173,6 +173,9 @@ interface MediaDao {
     @Query("SELECT * FROM media WHERE uri = :uri LIMIT 1")
     suspend fun getByUri(uri: String): MediaEntity?
 
+    @Query("SELECT * FROM media WHERE displayName = :name AND sizeBytes = :size AND displayName != '' AND sizeBytes > 0 LIMIT 1")
+    suspend fun findSameFile(name: String, size: Long): MediaEntity?
+
     @Query("SELECT * FROM media WHERE deletedAt IS NULL ORDER BY takenAt DESC")
     suspend fun all(): List<MediaEntity>
 
@@ -217,7 +220,8 @@ interface MediaDao {
 
     @Query(
         "SELECT m.* FROM media m JOIN media_collection r ON r.mediaId = m.id " +
-            "WHERE r.collectionId = :collectionId AND m.deletedAt IS NULL ORDER BY r.addedAt DESC"
+            "WHERE r.collectionId = :collectionId AND m.deletedAt IS NULL" +
+            " AND (:collectionId IN (SELECT id FROM collections WHERE locked = 1) OR m.id NOT IN $HIDDEN_MEDIA) ORDER BY r.addedAt DESC"
     )
     suspend fun inCollection(collectionId: Long): List<MediaEntity>
 

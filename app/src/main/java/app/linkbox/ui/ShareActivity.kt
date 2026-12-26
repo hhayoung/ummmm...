@@ -87,6 +87,9 @@ sealed interface ShareState {
     data object NoUrl : ShareState
     data class Saved(val results: List<AddResult>) : ShareState
     data class Import(val preview: ImportPreview) : ShareState
+    data class Importing(val done: Int, val total: Int) : ShareState
+    /** A zip that is not a share pack. */
+    data object UnknownFile : ShareState
     data class Imported(val result: ImportResult) : ShareState
     data class MediaSaved(val result: app.linkbox.data.MediaAddResult) : ShareState
 }
@@ -99,6 +102,7 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A new share arrived while this sheet was still open (or left in the background). */
     fun reset() {
+        (_state.value as? ShareState.Import)?.preview?.pack?.delete()
         started = false
         _state.value = ShareState.Loading
     }
@@ -149,6 +153,10 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
         if (started) return
         started = true
         viewModelScope.launch {
+            if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.packs.looksLikeZip(uri) }) {
+                _state.value = repo.packs.open(uri)?.let { ShareState.Import(it) } ?: ShareState.UnknownFile
+                return@launch
+            }
             val p = runCatching { repo.readImport(uri) }.getOrNull()
             _state.value = if (p == null) ShareState.NoUrl else ShareState.Import(p)
         }
@@ -165,10 +173,27 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun confirmImport(p: ImportPreview) {
-        _state.value = ShareState.Loading
-        viewModelScope.launch { _state.value = ShareState.Imported(repo.applyImport(p.file)) }
+    fun confirmImport(p: ImportPreview, edit: app.linkbox.data.ReceiveEdit) {
+        val file = edit.apply(p.file)
+        val pack = p.pack
+        if (pack == null) {
+            _state.value = ShareState.Loading
+            viewModelScope.launch { _state.value = ShareState.Imported(repo.applyImport(file)) }
+            return
+        }
+        val first = ShareState.Importing(0, file.media.size)
+        var mine: ShareState = first
+        // A newer share may have replaced this one in the sheet: then only save, do not show.
+        fun show(s: ShareState) { if (_state.compareAndSet(mine, s)) mine = s }
+        _state.value = first
+        // Goes on if the sheet is closed.
+        (getApplication<Application>() as app.linkbox.LinkBoxApp).appScope.launch {
+            val r = runCatching { repo.packs.receive(pack, file) { show(ShareState.Importing(it, file.media.size)) } }.getOrNull()
+            show(if (r == null) ShareState.UnknownFile else ShareState.Imported(r))
+        }
     }
+
+    override fun onCleared() { (_state.value as? ShareState.Import)?.preview?.pack?.delete() }
 
     fun toggleCollection(linkIds: List<Long>, collectionId: Long, on: Boolean) = viewModelScope.launch {
         if (on) repo.addToCollections(linkIds, listOf(collectionId))
@@ -371,7 +396,26 @@ private fun ShareSheet(vm: ShareViewModel, saver: SaveHolder, onClose: () -> Uni
                         registerSave = { saver.fn = it },
                         onDone = close,
                     )
-                    is ShareState.Import -> {
+                    is ShareState.Importing -> Column(Modifier.fillMaxWidth().padding(vertical = 20.dp)) {
+                        Text("갤러리에 저장하는 중… ${s.done} / ${s.total}", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(12.dp))
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { if (s.total == 0) 1f else s.done.toFloat() / s.total }, modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text("창을 닫아도 계속 저장돼요.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    ShareState.UnknownFile -> {
+                        Header(Icons.Default.Info, "받을 수 없는 파일이에요")
+                        Text(
+                            "어디있더라에서 보낸 묶음이 아니거나, 파일이 덜 받아졌거나, 저장 공간이 부족해요.",
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { Button(onClick = onClose) { Text("닫기") } }
+                    }
+                    is ShareState.Import -> if (s.preview.pack != null || s.preview.file.media.isEmpty()) {
+                        ReceiveEditor(vm.repo, s.preview, onCancel = onClose) { vm.confirmImport(s.preview, it) }
+                    } else {
                         val f = s.preview.file
                         Header(Icons.Default.Add, "링크 가져오기")
                         Text(
@@ -386,16 +430,20 @@ private fun ShareSheet(vm: ShareViewModel, saver: SaveHolder, onClose: () -> Uni
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             TextButton(onClick = onClose) { Text("취소") }
                             Spacer(Modifier.width(8.dp))
-                            Button(onClick = { vm.confirmImport(s.preview) }) { Text("가져오기") }
+                            Button(onClick = { vm.confirmImport(s.preview, app.linkbox.data.ReceiveEdit()) }) { Text("가져오기") }
                         }
                     }
                     is ShareState.Imported -> {
                         Header(Icons.Default.CheckCircle, "가져왔어요")
                         Text(
-                            "새 링크 ${s.result.added}개" +
-                                (if (s.result.merged > 0) ", 기존 링크 ${s.result.merged}개 합침" else "") +
-                                (if (s.result.collections > 0) ", 모음 ${s.result.collections}개 생성" else "") +
-                                (if (s.result.media > 0) ", 사진·동영상 ${s.result.media}개" else ""),
+                            listOfNotNull(
+                                "사진·동영상 ${s.result.media}개".takeIf { s.result.media > 0 },
+                                "이미 있던 사진 ${s.result.mediaExisting}개".takeIf { s.result.mediaExisting > 0 },
+                                "새 링크 ${s.result.added}개".takeIf { s.result.added > 0 || s.result.media + s.result.mediaExisting + s.result.mediaFailed == 0 },
+                                "기존 링크 ${s.result.merged}개 합침".takeIf { s.result.merged > 0 },
+                                "모음 ${s.result.collections}개 생성".takeIf { s.result.collections > 0 },
+                                "저장하지 못한 사진 ${s.result.mediaFailed}개".takeIf { s.result.mediaFailed > 0 },
+                            ).joinToString(", "),
                             modifier = Modifier.padding(vertical = 8.dp),
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

@@ -185,7 +185,8 @@ interface LinkDao {
 
     @Query(
         "SELECT l.* FROM links l JOIN link_collection r ON r.linkId = l.id " +
-            "WHERE r.collectionId = :collectionId AND l.deletedAt IS NULL ORDER BY r.addedAt DESC"
+            "WHERE r.collectionId = :collectionId AND l.deletedAt IS NULL"  +
+            " AND (:collectionId IN (SELECT id FROM collections WHERE locked = 1) OR l.id NOT IN $HIDDEN_LINKS) ORDER BY r.addedAt DESC"
     )
     suspend fun linksInCollection(collectionId: Long): List<LinkEntity>
 

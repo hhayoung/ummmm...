@@ -212,6 +212,7 @@ fun CollectionLinksScreen(
 
     val lockState by vm.lockState.collectAsStateWithLifecycle()
     val auth = rememberAuth()
+    var pack by remember { mutableStateOf<Pair<List<app.linkbox.data.MediaEntity>, List<app.linkbox.data.LinkEntity>>?>(null) }
     var showLock by rememberSaveable { mutableStateOf(false) }
     val lock = lockState ?: return
     if (lock.gated) {
@@ -308,6 +309,10 @@ fun CollectionLinksScreen(
         headerExtra = toggle,
     )
 
+    pack?.let { (photos, links) ->
+        val name = collection?.name ?: "모음"
+        PackDialog(photos, links, name, onlyCollection = name) { pack = null }
+    }
     if (showShare) {
         val name = collection?.name ?: "모음"
         fun sharePage(withApp: Boolean) {
@@ -325,6 +330,10 @@ fun CollectionLinksScreen(
             onMedia = {
                 showShare = false
                 scope.launch { shareMedia(context, mediaVm.media.inCollection(cid)) }
+            },
+            onPack = {
+                showShare = false
+                scope.launch { pack = mediaVm.media.inCollection(cid) to vm.repo.dao.linksInCollection(cid) }
             },
             onDismiss = { showShare = false },
             onPage = { sharePage(false) },
